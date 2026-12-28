@@ -11,7 +11,7 @@ from scheduler import Scheduler
 from policy import Policy
 
 
-def load_scheduler(path, slots, graphs=False, paged=False, page_count=640):
+def load_scheduler(path, slots, graphs=False, paged=False, page_count=640, attention="torch"):
     from baseline import FILES
     for name in FILES:
         if not (path / name).is_file():
@@ -31,7 +31,7 @@ def load_scheduler(path, slots, graphs=False, paged=False, page_count=640):
     tokenizer = AutoTokenizer.from_pretrained(path, local_files_only=True)
     if paged:
         from paged import PagedPool
-        pool = PagedPool(engine, slots, page_count)
+        pool = PagedPool(engine, slots, page_count, attention=attention)
     else:
         pool = BatchPool(engine, slots)
     if graphs:
@@ -106,14 +106,18 @@ def main():
     parser.add_argument("--model", type=Path, default=Path("models/qwen"))
     parser.add_argument("--slots", type=int, choices=range(1, 17), default=8)
     parser.add_argument("--cache", choices=("paged", "dense"), default="paged")
+    parser.add_argument("--attention", choices=("torch", "cuda"), default="torch",
+                        help="paged decode backend (CUDA requires Windows NVRTC)")
     parser.add_argument("--policy", choices=("full", "fixed", "adaptive"))
     parser.add_argument("--chunk", type=int, help="fixed prefill tokens per turn (default 256)")
     parser.add_argument("--target-ms", type=float, help="soft adaptive gap target (default 80)")
     parser.add_argument("--kv-mib", type=int, help="paged KV arena size in MiB (30–480, default 120)")
     parser.add_argument("--graphs", action=argparse.BooleanOptionalAction, default=True,
-                        help="replay short decode steps with CUDA graphs (default on)")
+                        help="replay decode steps with CUDA graphs (default on)")
     args = parser.parse_args()
     mode = args.policy or ("adaptive" if args.cache == "paged" else "full")
+    if args.cache == "dense" and args.attention == "cuda":
+        parser.error("direct CUDA attention requires paged storage")
     if args.cache == "dense" and mode != "full":
         parser.error("chunking requires paged storage")
     if args.chunk is not None and mode != "fixed":
@@ -131,11 +135,11 @@ def main():
         # One 16-token page uses 192 KiB with this pinned FP16 checkpoint.
         pages = (args.kv_mib or 120) * 1024 // 192
         scheduler = load_scheduler(args.model, args.slots, args.graphs,
-                                   args.cache == "paged", pages)
+                                   args.cache == "paged", pages, args.attention)
         scheduler.policy = policy
         inbox = Queue(maxsize=32)
         Thread(target=read_lines, args=(inbox,), daemon=True).start()
-        send(dict(ready=True, slots=args.slots, cache=args.cache))
+        send(dict(ready=True, slots=args.slots, cache=args.cache, attention=args.attention))
         run(scheduler, inbox)
     except (ValueError, RuntimeError) as exc:
         send(dict(fatal=str(exc)))

@@ -2,11 +2,11 @@
 
 How much work can a single 4 GB GPU handle while keeping generation responsive?
 
-FluxServe runs Qwen2.5-0.5B-Instruct locally with a PyTorch decoder, continuous batching, streaming and cancellation. A single GPU worker shares a paged KV cache across requests and replays short decode steps with CUDA graphs.
+FluxServe runs Qwen2.5-0.5B-Instruct locally with a PyTorch decoder, continuous batching, streaming and cancellation. A single GPU worker shares a paged KV cache across requests. An experimental [CUDA kernel](attention.cu) reads pages directly and supports graph replay through 2,560 positions.
 
 ## Try it on Windows
 
-Use PowerShell in this directory. The tested configuration uses Python 3.10.9 x64, an RTX 3050 Ti Laptop GPU and NVIDIA driver 610.91. Keep the laptop plugged in for comparisons. CUDA comes with the PyTorch wheel. A CUDA compiler is unnecessary at this stage.
+Use PowerShell in this directory. The tested configuration uses Python 3.10.9 x64, an RTX 3050 Ti Laptop GPU and NVIDIA driver 610.91. Keep the laptop plugged in for comparisons. The pinned Windows PyTorch wheel includes CUDA and NVIDIA's runtime compiler. No separate toolkit is required.
 
 For a fresh checkout, run the following setup once. Allow space for the 2.7 GB PyTorch download, its extracted libraries, and the 1 GB model. Skip setup if the local environment and model already exist.
 
@@ -41,7 +41,11 @@ Start a persistent worker with `& $py serve.py`. Wait for the ready message. Ent
 
 Read stdout continuously. An accepted request gets an acknowledgment followed by events keyed by ID. Append each `delta`, including any text in the final event. Empty deltas can occur while assembling Unicode. A terminal `finish` is `stop`, `length` or `cancelled`. Invalid commands return an error. IDs can be reused after completion. Closing input drains outstanding work. A fatal error ends the process.
 
-The worker defaults to 8 active slots and a shared 120 MiB KV arena. Use `& $py serve.py --slots 16 --kv-mib 120` for more short requests. Slots range from 1 to 16 with up to 32 queued prompts. The arena accepts 30–480 MiB rounded down to whole pages. Use `--cache dense` for the older fixed 30 MiB per slot. Decode uses captured graphs through 128 positions and eager execution beyond that. Use `--no-graphs` to disable capture. Single-turn chat uses a single dense slot without graph capture.
+The worker defaults to 8 active slots and a shared 120 MiB KV arena. Use `& $py serve.py --slots 16 --kv-mib 120` for more short requests. Slots range from 1 to 16 with up to 32 queued prompts. The arena accepts 30–480 MiB rounded down to whole pages. Use `--cache dense` for the older fixed 30 MiB per slot. The default PyTorch path uses captured graphs through 128 positions and eager execution beyond that. Use `--no-graphs` to disable capture. Single-turn chat uses a single dense slot without graph capture.
+
+## Direct CUDA attention
+
+Run `& $py serve.py --attention cuda --slots 4` to try direct decoding with the same streaming protocol. The first launch compiles the kernel locally. Use `--attention torch` for the default reference path. Both use PyTorch for prompt processing. See [measurements and numerical limits](CUDA.md) before comparing results. The experimental backend can produce different logits, particularly around close token decisions.
 
 ## Long prompts during streaming
 
@@ -90,7 +94,7 @@ The live tests drive the public worker over pipes, cancel an in-progress prefill
 
 The worker handles waiting prompts in FIFO order. Each request commits enough pages for its prompt plus the requested output limit minus one. This guarantees room to finish within the KV arena. Slots can remain idle if the next request needs more pages than are available. At the maximum 2,048 input and 512 output tokens, the default arena fits four simultaneous requests. Shorter limits can improve admission.
 
-Each 192 KiB page stores 16 FP16 KV positions across 24 layers. A free list supplies pages on demand, even when the available pages are noncontiguous. At most 15 positions are unused in each active request's final assigned page. Departure releases the pages and swaps only page-table metadata. Decode gathers each layer's indexed KV positions into temporary tensors for PyTorch attention. A fused kernel that reads pages directly remains future work.
+Each 192 KiB page stores 16 FP16 KV positions across 24 layers. A free list supplies pages on demand, even when the available pages are noncontiguous. At most 15 positions are unused in each active request's final assigned page. Departure releases the pages and swaps only page-table metadata. The reference path gathers each layer's indexed KV positions into temporary tensors for PyTorch attention. Direct CUDA decoding skips this gather.
 
 The stats command reports active and pending counts plus physical KV arena bytes. In paged mode, assigned pages hold current tokens, committed pages include future growth, and free pages include that unassigned growth allowance. Tail tokens count unused assigned positions. Returning pages leaves the arena allocated for reuse.
 

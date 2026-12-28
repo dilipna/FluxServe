@@ -92,9 +92,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--policy", choices=["adaptive", "fixed"], default="adaptive")
     parser.add_argument("--model", default="models/qwen")
+    parser.add_argument("--attention", choices=["torch", "cuda"], default="torch")
     args = parser.parse_args()
     with subprocess.Popen([sys.executable, "serve.py", "--slots", "2", "--model", args.model,
-                           "--policy", args.policy], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                           "--policy", args.policy, "--attention", args.attention],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           text=True, encoding="utf-8") as worker:
         try:
             run(worker, args.policy)

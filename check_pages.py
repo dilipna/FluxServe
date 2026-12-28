@@ -1,11 +1,16 @@
 """Page isolation, real CUDA graph boundary and backpressure regression checks."""
+import argparse
 from pathlib import Path
 from serve import load_scheduler
 
 
 def main():
     # 24 pages allow a deliberate exhaustion test on a small workload.
-    s = load_scheduler(Path("models/qwen"), 4, graphs=True, paged=True, page_count=24)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--attention", choices=["torch", "cuda"], default="torch")
+    backend = parser.parse_args().attention
+    s = load_scheduler(Path("models/qwen"), 4, graphs=True, paged=True, page_count=24,
+                       attention=backend)
     import torch
     from runtime import Session
     pool = s.pool
@@ -76,7 +81,7 @@ def main():
 
     # Reproduce worst-case reservations at the default 120 MiB budget.
     from paged import PagedPool
-    full = PagedPool(pool.engine, slots=16)
+    full = PagedPool(pool.engine, slots=16, attention=backend)
     assert full.kv.nbytes == 120 * 2**20
     for i in range(4):
         full.admit(list(range(100+i, 2148+i)), 2559)

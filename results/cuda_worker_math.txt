@@ -1,0 +1,9 @@
+1x128 aligned reference passed, max logit error 0.00000, split prefill 0.04492, CUDA top-1 differences 0/8
+1x512 aligned reference passed, max logit error 0.00000, split prefill 0.05078, CUDA top-1 differences 0/8
+1x2048 aligned reference passed, max logit error 0.00000, split prefill 0.05469, CUDA top-1 differences 0/8
+2x512 aligned reference passed, max logit error 0.00000, split prefill 0.03125, CUDA top-1 differences 0/16
+4x512 aligned reference passed, max logit error 0.00000, split prefill 0.03516, CUDA top-1 differences 0/32
+1x37 aligned reference passed, max logit error 0.00000, split prefill 0.00000, CUDA top-1 differences 0/8
+1x38 aligned reference passed, max logit error 0.00000, split prefill 0.00000, CUDA top-1 differences 0/8
+1x36 aligned reference passed, max logit error 0.00000, split prefill 0.00000, CUDA top-1 differences 0/8
+1x35 aligned reference passed, max logit error 0.00000, split prefill 0.00000, CUDA top-1 differences 0/8

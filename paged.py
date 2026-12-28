@@ -1,4 +1,4 @@
-"""Paged KV storage with a per-layer gather for PyTorch SDPA."""
+"""Paged KV storage with PyTorch SDPA and optional direct CUDA decoding."""
 import torch
 
 from pages import PageTable
@@ -6,7 +6,7 @@ from runtime import BatchPool
 
 
 class PagedPool(BatchPool):
-    def __init__(self, engine, slots=8, page_count=640, capacity=2560):
+    def __init__(self, engine, slots=8, page_count=640, capacity=2560, attention="torch"):
         self.engine = engine
         self.table = PageTable(page_count)
         self.batch = slots
@@ -25,6 +25,14 @@ class PagedPool(BatchPool):
         # Fixed addresses let captured graphs follow a changing page table.
         # Distinct initial offsets keep warmup writes disjoint.
         self.mapping = self.rows[:, None].expand(-1, self.table.pages(self.capacity)).clone()
+        if attention not in ("torch", "cuda"):
+            raise ValueError("unknown attention backend")
+        self.kernel = None
+        if attention == "cuda":
+            from cuda_decode import PagedAttention
+            self.kernel = PagedAttention(self.kv.device)
+            # No padded context gather. Only the score buffer needs an upper bound.
+            self.capture_limit = self.capacity
 
     def can_admit(self, limit):
         return (not self.partial and len(self.lengths) < self.batch and limit <= self.capacity
@@ -82,6 +90,10 @@ class PagedPool(BatchPool):
 
     @torch.inference_mode()
     def decode(self, tokens):
+        self._reserve_step(tokens)
+        return super().decode(tokens)
+
+    def _reserve_step(self, tokens):
         if not tokens or len(tokens) != len(self.lengths) or any(
                 n >= self.table.limits[i] for i, n in enumerate(self.lengths)):
             raise ValueError("invalid decode batch or KV reservation exceeded")
@@ -89,21 +101,27 @@ class PagedPool(BatchPool):
             if n % self.table.size == 0:
                 self.table.grow(row, n + 1)
                 self.mapping[row, n // self.table.size] = self.table.rows[row][-1]
-        return super().decode(tokens)
 
     def _decode_tensor(self, inputs, end):
+        return self._decode_logits(inputs, end).argmax(-1)
+
+    def _decode_logits(self, inputs, end):
         ids, pos = inputs
         n = ids.size(0)
         e = self.engine
+        if self.kernel is not None:
+            writes = self.mapping[self.rows[:n], pos // 16] * 16 + pos % 16
+            return self._forward(ids[:, None], self.kv, e.cos[pos][:, None, None, :],
+                                 e.sin[pos][:, None, None, :], None, 0, end,
+                                 pages=(writes, None), direct=(self.kernel, self.mapping, pos))
         valid = self.columns[:end] <= pos[:, None]
         locations = self.mapping[:n, self.blocks[:end]] * self.table.size + self.within[:end]
         # Redirect masked positions to each request's own first token.
         reads = torch.where(valid, locations, locations[:, :1]).flatten()
         writes = locations[self.rows[:n], pos]
-        logits = self._forward(ids[:, None], self.kv, e.cos[pos][:, None, None, :],
-                               e.sin[pos][:, None, None, :], valid[:, None, None, :],
-                               0, end, pages=(writes, reads))
-        return logits.argmax(-1)
+        return self._forward(ids[:, None], self.kv, e.cos[pos][:, None, None, :],
+                             e.sin[pos][:, None, None, :], valid[:, None, None, :],
+                             0, end, pages=(writes, reads))
 
     @torch.inference_mode()
     def release(self, row):

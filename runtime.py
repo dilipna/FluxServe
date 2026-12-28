@@ -56,7 +56,7 @@ class Session:
         return logits
 
     def _forward(self, ids, kv, cos, sin, mask, start, end, offsets=None, pages=None,
-                 project_logits=True):
+                 project_logits=True, direct=None):
         e = self.engine
         x = F.embedding(ids, e.embedding)
         for i, w in enumerate(e.blocks):
@@ -75,7 +75,10 @@ class Session:
                 writes, reads = pages
                 k.index_copy_(0, writes, keys.transpose(1, 2).flatten(0, 1))
                 v.index_copy_(0, writes, values.transpose(1, 2).flatten(0, 1))
-                if reads is None:
+                if direct is not None:
+                    kernel, mapping, positions = direct
+                    attn = kernel(q, k, v, mapping, positions, end)
+                elif reads is None:
                     k, v = keys, values
                 else:
                     shape = (ids.size(0), end, e.kv_heads, e.width)
@@ -88,10 +91,11 @@ class Session:
                 rows, positions = offsets
                 k[rows, :, positions] = keys[:, :, 0]
                 v[rows, :, positions] = values[:, :, 0]
-            attn = F.scaled_dot_product_attention(
-                q, k[:, :, :end].repeat_interleave(e.groups, dim=1),
-                v[:, :, :end].repeat_interleave(e.groups, dim=1),
-                attn_mask=mask, is_causal=mask is None and offsets is None and start == 0 and end > 1)
+            if direct is None:
+                attn = F.scaled_dot_product_attention(
+                    q, k[:, :, :end].repeat_interleave(e.groups, dim=1),
+                    v[:, :, :end].repeat_interleave(e.groups, dim=1),
+                    attn_mask=mask, is_causal=mask is None and offsets is None and start == 0 and end > 1)
             merged = attn.transpose(1, 2).reshape_as(x)
             x = x + F.linear(merged, w["self_attn.o_proj.weight"])
             h = norm(x, w["post_attention_layernorm.weight"], e.eps)
@@ -107,6 +111,8 @@ class Session:
 class BatchPool(Session):
     """Dense active prefix. Move the last row into a hole on departure."""
 
+    capture_limit = 128
+
     def __init__(self, engine, slots=4, capacity=2560):
         super().__init__(engine, slots, capacity)
         self.kv.zero_()  # Masked, unfilled lanes must never contain NaNs.
@@ -117,10 +123,10 @@ class BatchPool(Session):
 
     @torch.inference_mode()
     def prepare_graphs(self):
-        """Capture short decode steps before admission. Longer contexts stay eager."""
+        """Capture each active batch width before serving any requests."""
         if self.lengths or self.graphs:
             raise ValueError("capture requires a fresh pool")
-        self.graph_width = min(self.capacity, 128)
+        self.graph_width = min(self.capacity, self.capture_limit)
         stream = torch.cuda.Stream()
         stream.wait_stream(torch.cuda.current_stream())
         with torch.cuda.stream(stream):

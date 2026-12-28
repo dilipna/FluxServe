@@ -1,0 +1,11 @@
+1x128 aligned reference passed, max logit error 0.00000, split prefill 0.03320, CUDA top-1 differences 0/8
+1x512 aligned reference passed, max logit error 0.00000, split prefill 0.03320, CUDA top-1 differences 0/8
+1x2048 aligned reference passed, max logit error 0.00000, split prefill 0.05469, CUDA top-1 differences 0/8
+2x512 aligned reference passed, max logit error 0.00000, split prefill 0.04785, CUDA top-1 differences 0/16
+4x512 aligned reference passed, max logit error 0.00000, split prefill 0.03516, CUDA top-1 differences 0/32
+1x37 aligned reference passed, max logit error 0.00000, split prefill 0.04297, CUDA top-1 differences 0/8
+1x38 aligned reference passed, max logit error 0.00000, split prefill 0.07812, CUDA top-1 differences 0/8
+1x36 step 3, row 0: reference 5810, direct 5344, reference gap 0.015625
+1x36 aligned reference passed, max logit error 0.00000, split prefill 0.02734, CUDA top-1 differences 1/8
+1x35 aligned reference passed, max logit error 0.00000, split prefill 0.04297, CUDA top-1 differences 0/8
+1 direct CUDA predictions differ from Transformers

@@ -68,7 +68,7 @@ def test(proc):
 
 
 if __name__ == "__main__":
-    with subprocess.Popen([sys.executable, "serve.py", "--slots", "16", "--kv-mib", "30"],
+    with subprocess.Popen([sys.executable, "serve.py", "--slots", "16", "--kv-mib", "30", *sys.argv[1:]],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
                           encoding="utf-8") as worker:
         try:

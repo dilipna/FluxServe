@@ -1,0 +1,9 @@
+.venv/
+*.whl
+*.log
+__pycache__/
+models/
+runs/
+*.partial
+*.part
+*.tmp

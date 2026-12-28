@@ -1,0 +1,67 @@
+{
+  "1x128": {
+    "batches": 20,
+    "output_tokens": 640,
+    "output_tok_s": 8.557,
+    "decode_tok_s": 8.552,
+    "peak_allocated_mib": 965.306,
+    "ttft_p50_ms": 98.809,
+    "ttft_p95_ms": 156.227,
+    "ttft_p99_ms": 234.646,
+    "itl_p50_ms": 104.969,
+    "itl_p95_ms": 188.486,
+    "itl_p99_ms": 257.651
+  },
+  "1x512": {
+    "batches": 20,
+    "output_tokens": 640,
+    "output_tok_s": 9.085,
+    "decode_tok_s": 9.147,
+    "peak_allocated_mib": 982.215,
+    "ttft_p50_ms": 130.402,
+    "ttft_p95_ms": 182.784,
+    "ttft_p99_ms": 222.26,
+    "itl_p50_ms": 103.783,
+    "itl_p95_ms": 172.847,
+    "itl_p99_ms": 203.04
+  },
+  "1x2048": {
+    "batches": 20,
+    "output_tokens": 640,
+    "output_tok_s": 8.663,
+    "decode_tok_s": 9.333,
+    "peak_allocated_mib": 1056.852,
+    "ttft_p50_ms": 379.878,
+    "ttft_p95_ms": 419.361,
+    "ttft_p99_ms": 440.411,
+    "itl_p50_ms": 97.734,
+    "itl_p95_ms": 183.755,
+    "itl_p99_ms": 237.206
+  },
+  "2x512": {
+    "batches": 20,
+    "output_tokens": 1280,
+    "output_tok_s": 17.013,
+    "decode_tok_s": 17.44,
+    "peak_allocated_mib": 1006.965,
+    "ttft_p50_ms": 202.978,
+    "ttft_p95_ms": 264.608,
+    "ttft_p99_ms": 271.711,
+    "itl_p50_ms": 105.7,
+    "itl_p95_ms": 191.628,
+    "itl_p99_ms": 230.208
+  },
+  "4x512": {
+    "batches": 20,
+    "output_tokens": 2560,
+    "output_tok_s": 33.106,
+    "decode_tok_s": 35.183,
+    "peak_allocated_mib": 1056.465,
+    "ttft_p50_ms": 334.841,
+    "ttft_p95_ms": 382.134,
+    "ttft_p99_ms": 405.885,
+    "itl_p50_ms": 104.986,
+    "itl_p95_ms": 200.329,
+    "itl_p99_ms": 236.276
+  }
+}

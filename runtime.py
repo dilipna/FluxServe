@@ -55,7 +55,8 @@ class Session:
         self.length = end
         return logits
 
-    def _forward(self, ids, kv, cos, sin, mask, start, end, offsets=None, pages=None):
+    def _forward(self, ids, kv, cos, sin, mask, start, end, offsets=None, pages=None,
+                 project_logits=True):
         e = self.engine
         x = F.embedding(ids, e.embedding)
         for i, w in enumerate(e.blocks):
@@ -97,6 +98,8 @@ class Session:
             gate = F.silu(F.linear(h, w["mlp.gate_proj.weight"]))
             x = x + F.linear(gate * F.linear(h, w["mlp.up_proj.weight"]),
                              w["mlp.down_proj.weight"])
+        if not project_logits:
+            return None
         logits = F.linear(norm(x[:, -1:], e.final, e.eps), e.embedding)
         return logits[:, 0]
 

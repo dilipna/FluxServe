@@ -33,14 +33,16 @@ class PageTable:
         while len(ids) < self.pages(length):
             ids.append(self.free.pop())
 
-    def release(self, row):
-        if not 0 <= row < len(self.rows):
+    def release(self, row, keep_last=False):
+        # A partially processed prompt stays behind all decode rows.
+        last = len(self.rows) - 1 - int(keep_last)
+        if not 0 <= row <= last:
             raise IndexError(row)
         self.free.extend(self.rows[row])
         self.reserved -= self.pages(self.limits[row])
         for items in (self.rows, self.limits):
-            items[row] = items[-1]
-            items.pop()
+            items[row] = items[last]
+            items.pop(last)
 
     def stats(self, lengths):
         used = self.count - len(self.free)

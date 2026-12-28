@@ -8,6 +8,7 @@ import sys
 from threading import Thread
 
 from scheduler import Scheduler
+from policy import Policy
 
 
 def load_scheduler(path, slots, graphs=False, paged=False, page_count=640):
@@ -50,7 +51,8 @@ def command(scheduler, line):
             stats = dict(active=len(scheduler.active), pending=len(scheduler.pending),
                          kv_bytes=pool.kv.nbytes)
             if hasattr(pool, "table"):
-                stats.update(pool.table.stats(pool.lengths))
+                stats.update(pool.table.stats(pool.lengths + [pool.partial]))
+                stats.update(prefill_tokens=pool.partial, policy=scheduler.policy.mode)
             return dict(stats=stats)
         if set(obj) == {"cancel"}:
             return scheduler.cancel(obj["cancel"])
@@ -104,10 +106,25 @@ def main():
     parser.add_argument("--model", type=Path, default=Path("models/qwen"))
     parser.add_argument("--slots", type=int, choices=range(1, 17), default=8)
     parser.add_argument("--cache", choices=("paged", "dense"), default="paged")
+    parser.add_argument("--policy", choices=("full", "fixed", "adaptive"))
+    parser.add_argument("--chunk", type=int, help="fixed prefill tokens per turn (default 256)")
+    parser.add_argument("--target-ms", type=float, help="soft adaptive gap target (default 80)")
     parser.add_argument("--kv-mib", type=int, help="paged KV arena size in MiB (30–480, default 120)")
     parser.add_argument("--graphs", action=argparse.BooleanOptionalAction, default=True,
                         help="replay short decode steps with CUDA graphs (default on)")
     args = parser.parse_args()
+    mode = args.policy or ("adaptive" if args.cache == "paged" else "full")
+    if args.cache == "dense" and mode != "full":
+        parser.error("chunking requires paged storage")
+    if args.chunk is not None and mode != "fixed":
+        parser.error("--chunk requires --policy fixed")
+    if args.target_ms is not None and mode != "adaptive":
+        parser.error("--target-ms requires adaptive scheduling")
+    try:
+        policy = Policy(mode, 256 if args.chunk is None else args.chunk,
+                        80 if args.target_ms is None else args.target_ms)
+    except ValueError as exc:
+        parser.error(str(exc))
     try:
         if args.kv_mib is not None and (args.cache != "paged" or not 30 <= args.kv_mib <= 480):
             parser.error("--kv-mib requires paged mode and a value between 30 and 480")
@@ -115,6 +132,7 @@ def main():
         pages = (args.kv_mib or 120) * 1024 // 192
         scheduler = load_scheduler(args.model, args.slots, args.graphs,
                                    args.cache == "paged", pages)
+        scheduler.policy = policy
         inbox = Queue(maxsize=32)
         Thread(target=read_lines, args=(inbox,), daemon=True).start()
         send(dict(ready=True, slots=args.slots, cache=args.cache))

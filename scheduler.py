@@ -1,5 +1,8 @@
 """Single-owner, FIFO continuous batching. No torch dependency."""
 from dataclasses import dataclass, field
+from time import perf_counter
+
+from policy import Policy
 
 
 @dataclass
@@ -9,16 +12,19 @@ class Request:
     limit: int
     output: list = field(default_factory=list)
     sent: str = ""
+    turns: int = 0
 
 
 class Scheduler:
-    def __init__(self, pool, tokenizer, queue_limit=32):
+    def __init__(self, pool, tokenizer, queue_limit=32, policy=None):
         self.pool = pool
         self.tok = tokenizer
         self.active = []
         self.pending = {}
         self.queue_limit = queue_limit
         self.decode_due = False
+        self.policy = policy or Policy("adaptive" if hasattr(pool, "prefill") else "full")
+        self.last_chunk = 0
 
     def __bool__(self):
         return bool(self.pending or self.active)
@@ -49,6 +55,8 @@ class Scheduler:
         if not isinstance(key, str):
             raise ValueError("expected a string id")
         if key in self.pending:
+            if key == next(iter(self.pending)) and getattr(self.pool, "partial", 0):
+                self.pool.abort_prefill()
             del self.pending[key]
         else:
             for i, req in enumerate(self.active):
@@ -75,14 +83,29 @@ class Scheduler:
 
     def tick(self):
         """One GPU forward pass. Yield decode events before the next prefill."""
+        self.last_chunk = 0
         if self.pending and len(self.active) < self.pool.batch and (not self.decode_due or not self.active):
             key = next(iter(self.pending))
             req = self.pending[key]
             if hasattr(self.pool, "can_admit"):
                 limit = len(req.prompt) + req.limit - 1
-                if not self.pool.can_admit(limit):
+                start = getattr(self.pool, "partial", 0)
+                if not start and not self.pool.can_admit(limit):
                     return self._decode()
-                token = self.pool.admit(req.prompt, limit)
+                if hasattr(self.pool, "prefill"):
+                    size = self.policy.choose(len(req.prompt) - start, bool(self.active),
+                                              req.turns, len(req.prompt))
+                    end = start + size
+                    self.last_chunk = size
+                    begin = perf_counter()
+                    token = self.pool.prefill(req.prompt[start:end], limit, end == len(req.prompt))
+                    self.policy.observe_prefill(size, (perf_counter() - begin) * 1000)
+                    if token is None:
+                        req.turns += 1
+                        self.decode_due = True
+                        return []
+                else:
+                    token = self.pool.admit(req.prompt, limit)
             else:
                 token = self.pool.admit(req.prompt)
             del self.pending[key]
@@ -98,9 +121,11 @@ class Scheduler:
         self.decode_due = False
         if not self.active:
             return []
+        begin = perf_counter()
         tokens = self.pool.decode([r.output[-1] for r in self.active])
         events = [self._emit(r, t) for r, t in zip(self.active, tokens, strict=True)]
         for i in reversed(range(len(events))):
             if events[i]["finish"]:
                 self._release(i)
+        self.policy.observe_decode((perf_counter() - begin) * 1000)
         return events

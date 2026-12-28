@@ -14,6 +14,7 @@ class PagedPool(BatchPool):
         if not 1 <= slots <= page_count or not 1 <= self.capacity <= engine.limit:
             raise ValueError("invalid pool geometry")
         self.lengths = []
+        self.partial = 0
         self.graphs = {}
         self.kv = engine.embedding.new_zeros(
             (engine.layers, 2, page_count * self.table.size, engine.kv_heads, engine.width))
@@ -26,36 +27,63 @@ class PagedPool(BatchPool):
         self.mapping = self.rows[:, None].expand(-1, self.table.pages(self.capacity)).clone()
 
     def can_admit(self, limit):
-        return (len(self.lengths) < self.batch and limit <= self.capacity
+        return (not self.partial and len(self.lengths) < self.batch and limit <= self.capacity
                 and self.table.fits(limit))
 
-    @torch.inference_mode()
     def admit(self, tokens, limit=None):
-        row, n = len(self.lengths), len(tokens)
-        if limit is None:
-            limit = self.capacity
-        if not self.can_admit(limit):
-            raise ValueError("no space for prompt")
-        self.table.admit(n, limit)
+        if self.partial:
+            raise ValueError("prefill in progress")
+        return self.prefill(tokens, self.capacity if limit is None else limit, True)
+
+    def abort_prefill(self):
+        if self.partial:
+            self.table.release(len(self.lengths))
+            self.partial = 0
+
+    @torch.inference_mode()
+    def prefill(self, tokens, limit, final):
+        row, start = len(self.lengths), self.partial
+        n = start + len(tokens)
+        if not tokens or n > limit or (not final and n == limit):
+            raise ValueError("invalid prefill chunk")
+        if start:
+            if self.table.limits[row] != limit:
+                raise ValueError("changed KV reservation")
+            self.table.grow(row, n)
+        else:
+            if not self.can_admit(limit):
+                raise ValueError("no space for prompt")
+            self.table.admit(n, limit)
         try:
             ids = torch.tensor([tokens], device=self.kv.device)
             blocks = self.table.rows[row]
             self.mapping[row, :len(blocks)] = self.rows.new_tensor(blocks)
-            writes = self.mapping[row, self.blocks[:n]] * self.table.size + self.within[:n]
+            locations = self.mapping[row, self.blocks[:n]] * self.table.size + self.within[:n]
+            mask = None
+            if start:
+                mask = self.columns[:n] <= self.columns[start:n, None]
             e = self.engine
-            logits = self._forward(ids, self.kv, e.cos[:n], e.sin[:n],
-                                   None, 0, n, pages=(writes, None))
+            logits = self._forward(ids, self.kv, e.cos[start:n], e.sin[start:n],
+                                   mask, start, n, pages=(locations[start:], locations if start else None),
+                                   project_logits=final)
+            if not final:
+                # Measure completed work, not just asynchronous launch time.
+                torch.cuda.current_stream(self.kv.device).synchronize()
+                self.partial = n
+                return None
             token = logits.argmax(-1).item()
         except Exception:
             self.table.release(row)
+            self.partial = 0
             raise
+        self.partial = 0
         self.lengths.append(n)
         return token
 
     @torch.inference_mode()
     def decode(self, tokens):
         if not tokens or len(tokens) != len(self.lengths) or any(
-                n >= limit for n, limit in zip(self.lengths, self.table.limits, strict=True)):
+                n >= self.table.limits[i] for i, n in enumerate(self.lengths)):
             raise ValueError("invalid decode batch or KV reservation exceeded")
         for row, n in enumerate(self.lengths):
             if n % self.table.size == 0:
@@ -79,7 +107,7 @@ class PagedPool(BatchPool):
 
     @torch.inference_mode()
     def release(self, row):
-        self.table.release(row)
+        self.table.release(row, keep_last=bool(self.partial))
         if row != len(self.lengths) - 1:
             self.mapping[row].copy_(self.mapping[len(self.lengths) - 1])
             self.lengths[row] = self.lengths[-1]

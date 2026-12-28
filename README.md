@@ -43,9 +43,52 @@ Read stdout continuously. An accepted request gets an acknowledgment followed by
 
 The worker defaults to 8 active slots and a shared 120 MiB KV arena. Use `& $py serve.py --slots 16 --kv-mib 120` for more short requests. Slots range from 1 to 16 with up to 32 queued prompts. The arena accepts 30–480 MiB rounded down to whole pages. Use `--cache dense` for the older fixed 30 MiB per slot. Decode uses captured graphs through 128 positions and eager execution beyond that. Use `--no-graphs` to disable capture. Single-turn chat uses a single dense slot without graph capture.
 
+## Long prompts during streaming
+
+The paged worker defaults to adaptive chunking. It processes an isolated prompt in one pass. When other requests are streaming, it splits the incoming prompt and runs one shared decode step between chunks. Only the last chunk produces a token for the new request. Cancelling an unfinished prompt releases its pages immediately between passes.
+
+| Command | Use |
+|---|---|
+| `& $py serve.py --target-ms 80` | Adapt to recent prefill and decode times. The target is soft. |
+| `& $py serve.py --policy fixed --chunk 128` | Favor shorter pauses on existing streams. |
+| `& $py serve.py --policy fixed --chunk 512` | Favor a faster first token for the new request. |
+| `& $py serve.py --policy full` | Process a whole prompt at once. Dense mode always uses this policy. |
+
+The controller estimates time per prefill token and time per decode step using exponentially weighted averages. It subtracts estimated decode time from the target, rounds the affordable chunk to 64-token increments and caps it at 512 tokens while streaming. To prevent excessive splitting under load it also enforces a minimum rate of progress. A prompt uses at most `ceil(input_tokens / 192)` prefill turns. This bound limits the number of passes. It cannot guarantee a wall-clock deadline. The stats command includes the policy and the number of tokens processed in the partial prompt.
+
+### Arrival benchmark
+
+The main experiment uses 100 measured trials on the laptop GPU. Each cell shows the **median worst pause on existing streams / median incoming time to first token**, both in ms. Smaller values are better. The first two rows use a one-word answer after repeated filler. The other two use synthetic server logs followed by a coding question and a 16-token output budget.
+
+| Input tokens / existing streams | Full | Fixed 128 | Fixed 256 | Fixed 512 | Adaptive |
+|---|---:|---:|---:|---:|---:|
+| 768 / 1 | 243 / 181 | 158 / 664 | 167 / 300 | 158 / 237 | 152 / 402 |
+| 1,792 / 3 | 493 / 407 | 155 / 1,233 | 175 / 749 | 178 / 557 | 153 / 1,005 |
+| 1,024 / 2 | 274 / 216 | 140 / 734 | 160 / 408 | 214 / 289 | 133 / 554 |
+| 2,048 / 3 | 466 / 306 | 157 / 1,366 | 185 / 853 | 227 / 596 | 161 / 1,227 |
+
+Adaptive reduced the worst pause in 20/20 pairs against full prefill, 15/20 against fixed 256 and 10/20 against fixed 128. It delivered the new first token earlier than fixed 128 in 18/20 pairs, and earlier than fixed 256 in only 4/20. The 80 ms target was frequently missed, including 306 of 330 post-arrival intervals in the 2,048-token adaptive case. Shorter maximum pauses can come with more frequent delays. No policy won on every measure.
+
+Each case uses five repetitions with cyclic policy order after warmup. The arrival follows the fifth token from the newest counting stream. Each incumbent generates 28 tokens. The worst pause is the largest token interval ending after arrival across incumbents in one trial, including intervals crossing arrival and later decode steps. The new request clock starts before tokenization. These are scheduler timings excluding process startup and pipe I/O. Controllers start fresh per trial. All recorded output sequences matched across policies for each workload. Laptop load varied, and five repetitions per case do not establish production tail latency.
+
+The initial 100 exploratory trials in `results/schedule*.jsonl` exposed a 2.17 s wait when the first controller repeatedly chose 64 tokens. The reported table uses the revised controller in `results/bounded*.jsonl`. Both sets use the same four synthetic prompts. They are development measurements.
+
+```powershell
+python verify_schedule.py
+& $py check_chunks.py
+& $py check_schedule.py
+& $py check_schedule.py --policy fixed
+& $py bench_schedule.py --out runs/arrival.jsonl
+& $py bench_schedule.py --logs --out runs/arrival_logs.jsonl
+python verify_schedule.py runs/arrival.jsonl
+python verify_schedule.py runs/arrival_logs.jsonl
+```
+
+The live tests drive the public worker over pipes, cancel an in-progress prefill, reuse its ID, verify interleaved delivery and check final page reclamation. The numerical test checks offset causal masks, including a single-token chunk, after an active row departs.
+
 ## Paged KV cache
 
-The worker alternates a FIFO prefill with a shared decode step when space permits. Each request commits enough pages for its prompt plus the requested output limit minus one. This guarantees room to finish within the KV arena. Slots can remain idle if the next request needs more pages than are available. At the maximum 2,048 input and 512 output tokens, the default arena fits four simultaneous requests. Shorter limits can improve admission. Cancellation takes effect between passes. Long prefills can still pause other streams.
+The worker handles waiting prompts in FIFO order. Each request commits enough pages for its prompt plus the requested output limit minus one. This guarantees room to finish within the KV arena. Slots can remain idle if the next request needs more pages than are available. At the maximum 2,048 input and 512 output tokens, the default arena fits four simultaneous requests. Shorter limits can improve admission.
 
 Each 192 KiB page stores 16 FP16 KV positions across 24 layers. A free list supplies pages on demand, even when the available pages are noncontiguous. At most 15 positions are unused in each active request's final assigned page. Departure releases the pages and swaps only page-table metadata. Decode gathers each layer's indexed KV positions into temporary tensors for PyTorch attention. A fused kernel that reads pages directly remains future work.
 

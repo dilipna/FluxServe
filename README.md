@@ -2,7 +2,7 @@
 
 How much work can a single 4 GB GPU handle while keeping generation responsive?
 
-FluxServe runs Qwen2.5-0.5B-Instruct locally with a PyTorch decoder, continuous batching, streaming and cancellation. A single worker owns the GPU. It uses a fixed KV arena and replays short decode steps with CUDA graphs. Paged attention is future work.
+FluxServe runs Qwen2.5-0.5B-Instruct locally with a PyTorch decoder, continuous batching, streaming and cancellation. A single GPU worker shares a paged KV cache across requests and replays short decode steps with CUDA graphs.
 
 ## Try it on Windows
 
@@ -30,19 +30,54 @@ $py = ".\.venv\Scripts\python.exe"
 
 ## Stream multiple requests
 
-Start a persistent worker with `& $py serve.py --slots 4`. Wait for the ready message. Enter one JSON object per line or connect a subprocess over UTF-8 pipes. For example, submit these lines while the first answer is streaming.
+Start a persistent worker with `& $py serve.py`. Wait for the ready message. Enter one JSON object per line or connect a subprocess over UTF-8 pipes. For example, submit these lines while the first answer is streaming.
 
 ```jsonl
 {"id":"story","prompt":"Write a short story about a fox.","tokens":96}
 {"id":"city","prompt":"What is the capital of France?","tokens":24}
+{"stats":true}
 {"cancel":"story"}
 ```
 
 Read stdout continuously. An accepted request gets an acknowledgment followed by events keyed by ID. Append each `delta`, including any text in the final event. Empty deltas can occur while assembling Unicode. A terminal `finish` is `stop`, `length` or `cancelled`. Invalid commands return an error. IDs can be reused after completion. Closing input drains outstanding work. A fatal error ends the process.
 
-The scheduler accepts 1–4 active slots and up to 32 waiting prompts. It alternates one FIFO prefill with one shared decode step when a slot is open. Cancellation takes effect between passes. Prompt prefill can still pause other streams. Completed slots are filled by moving the last live KV row, with subsequent attention masked to each row's valid length. Each slot reserves 30 MiB for 2,560 token positions. Decode uses captured graphs up through position count 128 and eager execution beyond it. Use `--no-graphs` to disable capture. Single-turn chat skips capture for startup speed.
+The worker defaults to 8 active slots and a shared 120 MiB KV arena. Use `& $py serve.py --slots 16 --kv-mib 120` for more short requests. Slots range from 1 to 16 with up to 32 queued prompts. The arena accepts 30–480 MiB rounded down to whole pages. Use `--cache dense` for the older fixed 30 MiB per slot. Decode uses captured graphs through 128 positions and eager execution beyond that. Use `--no-graphs` to disable capture. Single-turn chat uses a single dense slot without graph capture.
 
-## Streaming measurements
+## Paged KV cache
+
+The worker alternates a FIFO prefill with a shared decode step when space permits. Each request commits enough pages for its prompt plus the requested output limit minus one. This guarantees room to finish within the KV arena. Slots can remain idle if the next request needs more pages than are available. At the maximum 2,048 input and 512 output tokens, the default arena fits four simultaneous requests. Shorter limits can improve admission. Cancellation takes effect between passes. Long prefills can still pause other streams.
+
+Each 192 KiB page stores 16 FP16 KV positions across 24 layers. A free list supplies pages on demand, even when the available pages are noncontiguous. At most 15 positions are unused in each active request's final assigned page. Departure releases the pages and swaps only page-table metadata. Decode gathers each layer's indexed KV positions into temporary tensors for PyTorch attention. A fused kernel that reads pages directly remains future work.
+
+The stats command reports active and pending counts plus physical KV arena bytes. In paged mode, assigned pages hold current tokens, committed pages include future growth, and free pages include that unassigned growth allowance. Tail tokens count unused assigned positions. Returning pages leaves the arena allocated for reuse.
+
+### Measurements on the RTX 3050 Ti Laptop GPU
+
+Each configuration ran in a fresh process, with one warmup and three measured bursts of 16 counting prompts. Every burst produced the same 398 token IDs across configurations. The peak column measures PyTorch allocations including the model. Timing includes scheduling, tokenization and text decoding and excludes process startup and pipe I/O.
+
+| Cache | Peak active requests | KV arena | Peak allocated | Output tokens/s | Median first token |
+|---|---:|---:|---:|---:|---:|
+| Dense | 4 | 120 MiB | 1,096 MiB | 203.70 | 704 ms |
+| Dense | 16 | 480 MiB | 1,456 MiB | 303.40 | 398 ms |
+| Paged | 8 | 120 MiB | 1,096 MiB | 280.86 | 433 ms |
+| Paged | 16 | 120 MiB | 1,096 MiB | 326.26 | 357 ms |
+
+At 16 slots paging saved 360 MiB of KV allocation. At peak assignment, 66 of 640 pages held 943 live tokens with 113 unused positions. The rest of the arena remained available for growth and reuse. These short, similar prompts favor batching. Runs were sequential and timing varied, so treat rates as observations rather than a guaranteed speedup.
+
+```powershell
+python verify_pages.py
+& $py check_pages.py
+& $py check_worker.py
+& $py bench_pages.py --cache paged --slots 16 --out runs/pages/paged16.json
+& $py bench_pages.py --cache dense --slots 16 --out runs/pages/dense16.json
+& $py bench_pages.py --cache dense --slots 4 --out runs/pages/dense4.json
+& $py bench_pages.py --cache paged --slots 8 --out runs/pages/paged8.json
+python verify_pages.py runs/pages
+```
+
+The worker test drives two bursts through actual pipes with 16 slots and a 30 MiB arena. It checks all output IDs against the saved dense reference, then verifies that all 160 pages are free. The GPU pool test checks fragmented reuse, compaction, pressure and graph fallback.
+
+## Earlier dense streaming measurements
 
 The RTX 3050 Ti Laptop GPU handled a burst of six different short prompts, generating 83 non-stop tokens per trial. Both paths used the same weights, fixed CPU thread counts and FP16 matrix multiplies with reduced-precision reductions disabled. The runner checks IDs against individual sessions and alternates trial order after warming both arms. Each pair of rows below is a separate experiment.
 

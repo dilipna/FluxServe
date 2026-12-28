@@ -10,7 +10,7 @@ from threading import Thread
 from scheduler import Scheduler
 
 
-def load_scheduler(path, slots, graphs=False):
+def load_scheduler(path, slots, graphs=False, paged=False, page_count=640):
     from baseline import FILES
     for name in FILES:
         if not (path / name).is_file():
@@ -28,7 +28,11 @@ def load_scheduler(path, slots, graphs=False):
     from transformers import AutoTokenizer
     engine = Engine(path)
     tokenizer = AutoTokenizer.from_pretrained(path, local_files_only=True)
-    pool = BatchPool(engine, slots)
+    if paged:
+        from paged import PagedPool
+        pool = PagedPool(engine, slots, page_count)
+    else:
+        pool = BatchPool(engine, slots)
     if graphs:
         pool.prepare_graphs()
     return Scheduler(pool, tokenizer)
@@ -41,6 +45,13 @@ def command(scheduler, line):
         if not isinstance(obj, dict):
             raise ValueError("expected a JSON object")
         key = obj.get("id")
+        if set(obj) == {"stats"} and obj["stats"] is True:
+            pool = scheduler.pool
+            stats = dict(active=len(scheduler.active), pending=len(scheduler.pending),
+                         kv_bytes=pool.kv.nbytes)
+            if hasattr(pool, "table"):
+                stats.update(pool.table.stats(pool.lengths))
+            return dict(stats=stats)
         if set(obj) == {"cancel"}:
             return scheduler.cancel(obj["cancel"])
         if obj.keys() - {"id", "prompt", "tokens"}:
@@ -91,15 +102,22 @@ def run(scheduler, inbox):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path, default=Path("models/qwen"))
-    parser.add_argument("--slots", type=int, choices=range(1, 5), default=4)
+    parser.add_argument("--slots", type=int, choices=range(1, 17), default=8)
+    parser.add_argument("--cache", choices=("paged", "dense"), default="paged")
+    parser.add_argument("--kv-mib", type=int, help="paged KV arena size in MiB (30–480, default 120)")
     parser.add_argument("--graphs", action=argparse.BooleanOptionalAction, default=True,
                         help="replay short decode steps with CUDA graphs (default on)")
     args = parser.parse_args()
     try:
-        scheduler = load_scheduler(args.model, args.slots, args.graphs)
+        if args.kv_mib is not None and (args.cache != "paged" or not 30 <= args.kv_mib <= 480):
+            parser.error("--kv-mib requires paged mode and a value between 30 and 480")
+        # One 16-token page uses 192 KiB with this pinned FP16 checkpoint.
+        pages = (args.kv_mib or 120) * 1024 // 192
+        scheduler = load_scheduler(args.model, args.slots, args.graphs,
+                                   args.cache == "paged", pages)
         inbox = Queue(maxsize=32)
         Thread(target=read_lines, args=(inbox,), daemon=True).start()
-        send(dict(ready=True, slots=args.slots))
+        send(dict(ready=True, slots=args.slots, cache=args.cache))
         run(scheduler, inbox)
     except (ValueError, RuntimeError) as exc:
         send(dict(fatal=str(exc)))

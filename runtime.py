@@ -55,7 +55,7 @@ class Session:
         self.length = end
         return logits
 
-    def _forward(self, ids, kv, cos, sin, mask, start, end, offsets=None):
+    def _forward(self, ids, kv, cos, sin, mask, start, end, offsets=None, pages=None):
         e = self.engine
         x = F.embedding(ids, e.embedding)
         for i, w in enumerate(e.blocks):
@@ -70,7 +70,17 @@ class Session:
             k, v = kv[i].unbind()
             keys = rotate(project("k"), cos, sin)
             values = project("v")
-            if offsets is None:
+            if pages is not None:
+                writes, reads = pages
+                k.index_copy_(0, writes, keys.transpose(1, 2).flatten(0, 1))
+                v.index_copy_(0, writes, values.transpose(1, 2).flatten(0, 1))
+                if reads is None:
+                    k, v = keys, values
+                else:
+                    shape = (ids.size(0), end, e.kv_heads, e.width)
+                    k = k.index_select(0, reads).view(shape).transpose(1, 2)
+                    v = v.index_select(0, reads).view(shape).transpose(1, 2)
+            elif offsets is None:
                 k[:, :, start:end].copy_(keys)
                 v[:, :, start:end].copy_(values)
             else:
@@ -80,7 +90,7 @@ class Session:
             attn = F.scaled_dot_product_attention(
                 q, k[:, :, :end].repeat_interleave(e.groups, dim=1),
                 v[:, :, :end].repeat_interleave(e.groups, dim=1),
-                attn_mask=mask, is_causal=offsets is None and start == 0 and end > 1)
+                attn_mask=mask, is_causal=mask is None and offsets is None and start == 0 and end > 1)
             merged = attn.transpose(1, 2).reshape_as(x)
             x = x + F.linear(merged, w["self_attn.o_proj.weight"])
             h = norm(x, w["post_attention_layernorm.weight"], e.eps)

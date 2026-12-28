@@ -78,7 +78,13 @@ class Scheduler:
         if self.pending and len(self.active) < self.pool.batch and (not self.decode_due or not self.active):
             key = next(iter(self.pending))
             req = self.pending[key]
-            token = self.pool.admit(req.prompt)
+            if hasattr(self.pool, "can_admit"):
+                limit = len(req.prompt) + req.limit - 1
+                if not self.pool.can_admit(limit):
+                    return self._decode()
+                token = self.pool.admit(req.prompt, limit)
+            else:
+                token = self.pool.admit(req.prompt)
             del self.pending[key]
             self.active.append(req)
             event = self._emit(req, token)
@@ -86,6 +92,9 @@ class Scheduler:
                 self._release(len(self.active) - 1)
             self.decode_due = bool(self.active)
             return [event]
+        return self._decode()
+
+    def _decode(self):
         self.decode_due = False
         if not self.active:
             return []

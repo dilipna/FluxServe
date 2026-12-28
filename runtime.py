@@ -51,6 +51,12 @@ class Session:
         if start and ids.size(1) > 1:
             positions = torch.arange(end, device=ids.device)
             mask = positions[None, :] <= positions[start:, None]
+        logits = self._forward(ids, self.kv, cos, sin, mask, start, end)
+        self.length = end
+        return logits
+
+    def _forward(self, ids, kv, cos, sin, mask, start, end, offsets=None):
+        e = self.engine
         x = F.embedding(ids, e.embedding)
         for i, w in enumerate(e.blocks):
             h = norm(x, w["input_layernorm.weight"], e.eps)
@@ -58,16 +64,23 @@ class Session:
             def project(name):
                 key = "self_attn." + name + "_proj"
                 y = F.linear(h, w[key + ".weight"], w[key + ".bias"])
-                return y.view(self.batch, ids.size(1), -1, e.width).transpose(1, 2)
+                return y.view(ids.size(0), ids.size(1), -1, e.width).transpose(1, 2)
 
             q = rotate(project("q"), cos, sin)
-            k, v = self.kv[i].unbind()
-            k[:, :, start:end].copy_(rotate(project("k"), cos, sin))
-            v[:, :, start:end].copy_(project("v"))
+            k, v = kv[i].unbind()
+            keys = rotate(project("k"), cos, sin)
+            values = project("v")
+            if offsets is None:
+                k[:, :, start:end].copy_(keys)
+                v[:, :, start:end].copy_(values)
+            else:
+                rows, positions = offsets
+                k[rows, :, positions] = keys[:, :, 0]
+                v[rows, :, positions] = values[:, :, 0]
             attn = F.scaled_dot_product_attention(
                 q, k[:, :, :end].repeat_interleave(e.groups, dim=1),
                 v[:, :, :end].repeat_interleave(e.groups, dim=1),
-                attn_mask=mask, is_causal=start == 0 and end > 1)
+                attn_mask=mask, is_causal=offsets is None and start == 0 and end > 1)
             merged = attn.transpose(1, 2).reshape_as(x)
             x = x + F.linear(merged, w["self_attn.o_proj.weight"])
             h = norm(x, w["post_attention_layernorm.weight"], e.eps)
@@ -75,8 +88,90 @@ class Session:
             x = x + F.linear(gate * F.linear(h, w["mlp.up_proj.weight"]),
                              w["mlp.down_proj.weight"])
         logits = F.linear(norm(x[:, -1:], e.final, e.eps), e.embedding)
-        self.length = end
         return logits[:, 0]
+
+
+class BatchPool(Session):
+    """Dense active prefix. Move the last row into a hole on departure."""
+
+    def __init__(self, engine, slots=4, capacity=2560):
+        super().__init__(engine, slots, capacity)
+        self.kv.zero_()  # Masked, unfilled lanes must never contain NaNs.
+        self.rows = torch.arange(slots, device=self.kv.device)
+        self.columns = torch.arange(capacity, device=self.kv.device)
+        self.lengths = []
+        self.graphs = {}
+
+    @torch.inference_mode()
+    def prepare_graphs(self):
+        """Capture short decode steps before admission. Longer contexts stay eager."""
+        if self.lengths or self.graphs:
+            raise ValueError("capture requires a fresh pool")
+        self.graph_width = min(self.capacity, 128)
+        stream = torch.cuda.Stream()
+        stream.wait_stream(torch.cuda.current_stream())
+        with torch.cuda.stream(stream):
+            for n in range(1, self.batch + 1):
+                buf = self.rows.new_zeros((2, n))
+                for _ in range(3):
+                    self._decode_tensor(buf, self.graph_width)
+                graph = torch.cuda.CUDAGraph()
+                with torch.cuda.graph(graph, stream=stream):
+                    output = self._decode_tensor(buf, self.graph_width)
+                self.graphs[n] = graph, buf, output
+        torch.cuda.current_stream().wait_stream(stream)
+
+    @torch.inference_mode()
+    def admit(self, tokens):
+        row, n = len(self.lengths), len(tokens)
+        if row >= self.batch or not 0 < n <= self.capacity:
+            raise ValueError("no space for prompt")
+        ids = torch.tensor([tokens], device=self.kv.device)
+        e = self.engine
+        logits = self._forward(ids, self.kv[:, :, row:row+1], e.cos[:n],
+                               e.sin[:n], None, 0, n)
+        token = logits.argmax(-1).item()
+        self.lengths.append(n)
+        return token
+
+    @torch.inference_mode()
+    def decode(self, tokens):
+        n = len(tokens)
+        if not n or n != len(self.lengths) or max(self.lengths) >= self.capacity:
+            raise ValueError("invalid decode batch")
+        end = max(self.lengths) + 1
+        inputs = torch.tensor([tokens, self.lengths], device=self.kv.device)
+        if self.graphs and end <= self.graph_width:
+            graph, buf, result = self.graphs[n]
+            buf.copy_(inputs)
+            graph.replay()
+            output = result.tolist()
+        else:
+            output = self._decode_tensor(inputs, end).tolist()
+        self.lengths = [x + 1 for x in self.lengths]
+        return output
+
+    def _decode_tensor(self, inputs, end):
+        ids, pos = inputs
+        n = ids.size(0)
+        e = self.engine
+        cos = e.cos[pos][:, None, None, :]
+        sin = e.sin[pos][:, None, None, :]
+        mask = (self.columns[:end] <= pos[:, None])[:, None, None, :]
+        logits = self._forward(ids[:, None], self.kv[:, :, :n], cos, sin,
+                               mask, 0, end, (self.rows[:n], pos))
+        return logits.argmax(-1)
+
+    @torch.inference_mode()
+    def release(self, row):
+        last = len(self.lengths) - 1
+        if not 0 <= row <= last:
+            raise IndexError(row)
+        if row != last:
+            n = self.lengths[last]
+            self.kv[:, :, row, :, :n].copy_(self.kv[:, :, last, :, :n])
+            self.lengths[row] = n
+        self.lengths.pop()
 
 
 class Engine:

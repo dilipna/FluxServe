@@ -13,32 +13,16 @@ def main():
         parser.error("provide a nonempty prompt")
     if not 1 <= args.tokens <= 512:
         parser.error("generate between 1 and 512 tokens")
-    from baseline import FILES
-    for name in FILES:
-        if not (args.model / name).is_file():
-            parser.error(f"missing {name}. Run python fetch_model.py or check --model")
-    import torch
-    from transformers import AutoTokenizer
-    from runtime import Engine, Session
-
-    if not torch.cuda.is_available():
-        parser.error("CUDA unavailable. Check the GPU driver and PyTorch installation")
-    tok = AutoTokenizer.from_pretrained(args.model, local_files_only=True)
-    ids = tok.apply_chat_template([{"role": "user", "content": args.prompt}],
-                                  add_generation_prompt=True, return_tensors="pt")
-    if ids.size(1) > 2048:
-        parser.error("demo supports up to 2048 input tokens including the chat template")
-    model = Engine(args.model)
-    session = Session(model, 1, ids.size(1) + args.tokens - 1)
-    ids = ids.cuda()
-    generated = []
-    for _ in range(args.tokens):
-        ids = session.step(ids).argmax(-1, keepdim=True)
-        token = ids.item()
-        if token in (tok.eos_token_id, tok.pad_token_id):
-            break
-        generated.append(token)
-    print(tok.decode(generated, skip_special_tokens=True))
+    from serve import load_scheduler
+    try:
+        scheduler = load_scheduler(args.model, 1)
+        scheduler.submit('chat', args.prompt, args.tokens)
+    except ValueError as exc:
+        parser.error(str(exc))
+    while scheduler:
+        for event in scheduler.tick():
+            print(event['delta'], end='', flush=True)
+    print()
 
 
 if __name__ == "__main__":

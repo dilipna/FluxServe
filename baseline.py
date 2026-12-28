@@ -104,6 +104,8 @@ def main():
         if not (args.model / name).is_file():
             parser.error(f"missing {name}. Run python fetch_model.py or check --model")
     import torch
+    torch.set_num_threads(1)
+    torch.set_num_interop_threads(1)
     import transformers
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
@@ -131,6 +133,7 @@ def main():
                 total_bytes=gpu.total_memory, torch=torch.__version__,
                 cuda=torch.version.cuda, python=platform.python_version(),
                 platform=platform.platform(), transformers=transformers.__version__,
+                threads=torch.get_num_threads(), interop=torch.get_num_interop_threads(),
                 model=MODEL, revision=REVISION, weights_sha256=WEIGHTS,
                 dtype="float16", attention="sdpa",
                 config_sha256=digest(args.model / "config.json"),

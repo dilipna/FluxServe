@@ -1,0 +1,58 @@
+{
+  "started": "2026-12-28T01:43:04.861486+00:00",
+  "gpu": "NVIDIA GeForce RTX 3050 Ti Laptop GPU",
+  "capability": [
+    8,
+    6
+  ],
+  "driver": "610.91",
+  "total_bytes": 4294443008,
+  "torch": "2.7.1+cu126",
+  "cuda": "12.6",
+  "python": "3.10.9",
+  "platform": "Windows-10-10.0.26300-SP0",
+  "transformers": "4.53.3",
+  "threads": 1,
+  "interop": 1,
+  "model": "Qwen/Qwen2.5-0.5B-Instruct",
+  "revision": "7ae557604adf67be50417f59c2c2f167def9a775",
+  "weights_sha256": "fdf756fa7fcbe7404d5c60e26bff1a0c8b8aa1f72ced49e7dd0210fe288fb7fe",
+  "dtype": "float16",
+  "attention": "sdpa",
+  "config_sha256": "18e18afcaccafade98daf13a54092927904649e1dd4eba8299ab717d5d94ff45",
+  "parameters": 494032768,
+  "rounds": 6,
+  "warmups": 2,
+  "tokens": 16,
+  "seed": 42,
+  "example": "The capital of France is Paris.",
+  "verified_shapes": [
+    [
+      1,
+      128
+    ],
+    [
+      1,
+      512
+    ],
+    [
+      1,
+      2048
+    ],
+    [
+      2,
+      512
+    ],
+    [
+      4,
+      512
+    ]
+  ],
+  "input_ids_sha256": {
+    "1x128": "a70c6d1ca3e9fdc420cdd2f026c8cef6675db1314e65516653ebf6d2ef051b08",
+    "1x512": "90a541c86cb48595b8ba30a19736f25116af12b1543d91f8e295217c60e2a975",
+    "1x2048": "44af3231db7e53e753768c52b9d38af23880e8782e11cdb1344a393a7669a7dc",
+    "2x512": "57ebcc21978f5858601a9164a3a01ba3493eb6a1b8e7016ed74d44a92e7f338c",
+    "4x512": "19dddc844edff2b7aa328e024a1bcbfa793619256d0718a8bc1952587595d2bb"
+  }
+}

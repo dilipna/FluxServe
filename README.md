@@ -14,7 +14,7 @@ UTF-8 JSON Lines → FIFO admission with KV reservations → adaptive chunked pr
 - [Aligned reference checks](results/audit/aligned.json) reported zero maximum logit error on nine shapes. Split prefill had small differences. FP16 rounding can change a near-tied token with batch composition. In the [isolation test](results/audit/isolation-torch.json), seven of eight default outputs were unchanged.
 - [Independent kernel checks](results/audit/kernel_harness.json) covered 72 FP64 comparisons, six graph remaps and 23 invalid launches. The largest observed absolute difference from FP64 was 0.000973 rounded up.
 - **Strict logit parity fails.** CUDA matched 17 of 19 free-running sequences. [CUDA.md](CUDA.md) explains the 74 out-of-tolerance logits, the gravity prompt tie and how graph coverage affects performance.
-- The worker's most visible tradeoff appears when answers cross the default graph limit. With four short prompts and up to 128 tokens each, [three runs per backend](results/audit/e2e_speed.json) took **11.395–11.628 s with PyTorch and 2.827–9.102 s with CUDA**, after startup, with identical token IDs. Those runs used battery power, unlocked SM clocks of 210–1,485 MHz, Windows, PyTorch 2.7.1+cu126 and a 4 GB RTX 3050 Ti Laptop. They include scheduling and pipe I/O.
+- In [three AC runs per backend](results/ac/e2e_speed.json), four concurrent short prompts produced the same 422 tokens in **2.516–3.108 s with PyTorch and 1.268–1.350 s with CUDA**. This measures wall time after startup, including scheduling and pipe I/O, on one 4 GB RTX 3050 Ti Laptop GPU under Windows and PyTorch 2.7.1+cu126. [Active SM clocks](results/ac/conditions-e2e_speed.json) ranged from 210 to 1,545 MHz. CUDA changes both the attention implementation and graph coverage.
 
 ## Try it on Windows
 
@@ -72,7 +72,11 @@ The paged worker defaults to adaptive chunking. It processes an isolated prompt 
 
 The controller estimates time per prefill token and time per decode step using exponentially weighted averages. It subtracts estimated decode time from the target, rounds the affordable chunk to 64-token increments and caps it at 512 tokens while streaming. To prevent excessive splitting under load it also enforces a minimum rate of progress. A prompt uses at most `ceil(input_tokens / 192)` prefill turns. This bound limits the number of passes. It cannot guarantee a wall-clock deadline. The stats command includes the policy and the number of tokens processed in the partial prompt.
 
+In [100 arrival trials](results/ac/arrival.jsonl) across [two workloads](results/ac/arrival_logs.jsonl), all five policies produced identical token IDs within each scenario. Adaptive prefill shortened the worst pause for existing streams in all 20 paired comparisons with full prefill, at the cost of a later first token for the incoming request. A 128-token fixed chunk usually kept pauses shorter still. These were AC runs on the same laptop with active SM clocks of 780–1,485 MHz.
+
 ## Paged KV cache
+
+Across three recorded bursts at 16 slots, peak PyTorch allocation including the model fell from **1,456.3 MiB dense to 1,096.3 MiB paged** on the 4 GB laptop. The dense configuration assigns 30 MiB per slot. The paged configuration shares a 120 MiB arena. All four [cache configurations](results/ac/pages) produced identical IDs for 1,194 tokens each. These are short requests. Memory savings depend on how much context each request actually uses.
 
 The worker handles waiting prompts in FIFO order. Each request commits enough pages for its prompt plus the requested output limit minus one. This guarantees room to finish within the KV arena. Slots can remain idle if the next request needs more pages than are available. At the maximum 2,048 input and 512 output tokens, the default arena fits four simultaneous requests. Shorter limits can improve admission.
 
@@ -81,6 +85,12 @@ Each 192 KiB page stores 16 FP16 KV positions across 24 layers. A free list supp
 The stats command reports active and pending counts plus physical KV arena bytes. In paged mode, assigned pages hold current tokens, committed pages include future growth, and free pages include that unassigned growth allowance. Tail tokens count unused assigned positions. Returning pages leaves the arena allocated for reuse.
 
 ## What happens under load
+
+The [PyTorch](results/ac/worker-torch.json) and [CUDA](results/ac/worker-cuda.json) release checks each completed 120 client requests, rejected malformed Unicode and served the next request. Separate stress runs used 16 slots and a 30 MiB arena. Each backend returned 160/160 pages after each of three 120-submission rounds. Counting the pressure burst and deliberate ID reuse, all 393 PyTorch and 394 CUDA acceptances had one terminal event each.
+
+An initial PyTorch run flagged a late event without recording the full sequence. In the instrumented repeat, the same warning appeared twice. Both traces show a new acceptance between finishes. A duplicate sent while the client still considers a request live can reach the worker after completion. Use a fresh ID for every submission unless you have processed the terminal event.
+
+### Earlier audit at 65d5298
 
 [PyTorch](results/audit/stress-torch-v2.json) and [CUDA](results/audit/stress-cuda-v2.json) each ran three rounds of 120 mixed submissions with 16 slots and a 30 MiB arena. Submissions included cancellations and queue rejections. Each round ended with 160/160 free pages and zero reported protocol problems. In a separate pressure burst, each backend finished all 34 accepted requests exactly once.
 
@@ -98,6 +108,7 @@ python verify_pages.py
 python verify_schedule.py
 python verify_cuda.py
 python verify_audit.py
+python verify_release.py
 python verify_cuda.py --strict
 ```
 
@@ -116,7 +127,7 @@ nvidia-smi
 python verify_schedule.py runs/arrival.jsonl
 ```
 
-[Saved audit data](results/audit) comes from revision `65d5298`. The offline checks recompute summaries and check recorded observations. They cannot rerun GPU arithmetic, establish the authenticity of a record or predict performance on another system. The worker fixes do not change the kernel, scheduler policy or graph limits.
+[AC release evidence](results/ac) was collected from `fd5e408`. [Saved audit data](results/audit) comes from revision `65d5298`. The offline checks recompute summaries and check recorded observations. They cannot rerun GPU arithmetic, establish the authenticity of a record or predict performance on another system. The worker fixes do not change the kernel, scheduler policy or graph limits.
 
 ## Decoder
 

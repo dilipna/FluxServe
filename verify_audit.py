@@ -56,8 +56,13 @@ def comparisons():
     for file in ("matched", "matched-2", "replay", "replay-2"):
         print(file)
         require(decode(load(file), 128 if file.startswith("matched") else 2560) == 74, file)
-    attention(load("attention"))
-    graph = load("graph_ablation")
+    profiles(load)
+
+
+def profiles(read):
+    """Check the experiments common to the audit and the AC retest."""
+    attention(read("attention"))
+    graph = read("graph_ablation")
     require(len(graph["cases"]) == 6, "ablation cases")
     for case in graph["cases"]:
         rows = case["rows"]
@@ -71,12 +76,12 @@ def comparisons():
             require(times[-1] == case["median_ms"][arm], "ablation median")
             print(case["lengths"], arm, min(values), times[-1], max(values))
         print("Kernel ratios", times[0]/times[1], times[2]/times[3])
-    row, = [r for r in load("sdpa_gqa")["rows"] if (r["batch"], r["length"]) == (16, 2048)]
+    row, = [r for r in read("sdpa_gqa")["rows"] if (r["batch"], r["length"]) == (16, 2048)]
     for name in ("project", "gqa", "direct"):
         values = row["samples"][name]
         require(timings(values, 9) == row["us"][name], "profile median")
         print(name, min(values), median(values), max(values), row["bytes"][name])
-    runs = load("e2e_speed")["runs"]
+    runs = read("e2e_speed")["runs"]
     tokens = [r["workloads"]["4xshort"]["tokens"] for r in runs]
     require(len(tokens) == 6 and len(tokens[0]) == 4 and all(t == tokens[0] for t in tokens), "worker IDs")
     for name in ("torch", "cuda"):

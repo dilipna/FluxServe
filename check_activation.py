@@ -1,5 +1,6 @@
 """Shadow real attention calls against an independent FP32 implementation."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -51,7 +52,8 @@ def main():
               "average layer RMSE", sum(x[backend]["rmse"] for x in records)/len(records))
     args.out.parent.mkdir(exist_ok=True, parents=True)
     with args.out.open("x") as f:
-        json.dump(records, f)
+        json.dump(dict(source=hashlib.sha256(Path("attention.cu").read_bytes()).hexdigest(),
+                       records=records), f)
 
 
 if __name__ == "__main__":

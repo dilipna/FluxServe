@@ -1,0 +1,63 @@
+name: CPU evidence checks
+
+# These jobs use only the Python standard library. They re-verify saved traces and the scheduler/page
+# logic. They do NOT run the model or the CUDA kernel: GPU correctness and speed need the local
+# commands in README.md and CUDA.md on an NVIDIA GPU.
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  stdlib:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Unit tests (no third-party packages installed)
+        run: python -m unittest discover -v
+      - name: Saved baseline traces
+        run: |
+          for d in seed42 repeat43 matched1 matched2; do python verify.py "results/$d"; done
+          python compare.py results/seed42 results/repeat43
+          python compare.py results/matched1 results/matched2
+      - name: Saved page, schedule and stream traces
+        run: |
+          python verify_pages.py
+          python verify_schedule.py
+          python verify_schedule.py results/schedule.jsonl
+          python verify_schedule.py results/schedule_logs.jsonl
+          for f in stream graphs replay; do python bench_stream.py --inspect "results/$f.json"; done
+      - name: Saved CUDA traces (aggregates only, not a GPU test)
+        run: |
+          python verify_cuda.py
+          python verify_audit.py
+      - name: Known strict logit parity failure stays visible (expected to exit 1)
+        run: |
+          set +e
+          output=$(python verify_cuda.py --strict 2>&1)
+          code=$?
+          set -e
+          output=$(printf '%s' "$output" | tr -d '\r')
+          echo "$output"
+          if [ "$code" -ne 1 ]; then
+            echo "verify_cuda.py --strict exited $code; expected the documented failure (1). Re-review CUDA.md."
+            exit 1
+          fi
+          grep -Fxq 'Strict logit parity failed' <<< "$output"
+          test "$(grep -Fc 'Logits outside tolerance: 74/27348480.' <<< "$output")" -eq 2
+          echo "Strict parity still fails as documented: 74 of 27,348,480 logits outside atol=0.125, rtol=0.005."

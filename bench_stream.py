@@ -77,6 +77,10 @@ def main():
         rows = report["rows"]
         if len(rows) < 4 or len(rows) % 2 or report["burst"] != list(map(list, BURST)):
             parser.error("invalid workload or missing pairs")
+        # The three historical reports used four pairs, or six for graph replay.
+        pairs = report.get("pairs", 6 if report.get("compare_graphs") else 4)
+        if type(pairs) is not int or len(rows) != 2 * pairs:
+            parser.error("missing pairs")
         for i, row in enumerate(rows):
             multi = (i // 2) % 2 != i % 2
             slots = 4 if multi or report.get("compare_graphs") else 1
@@ -138,7 +142,7 @@ def main():
     meta = dict(gpu=torch.cuda.get_device_name(), torch=torch.__version__,
                 reduced_precision=torch.backends.cuda.matmul.allow_fp16_reduced_precision_reduction,
                 threads=torch.get_num_threads(), interop=torch.get_num_interop_threads(),
-                graphs=args.graphs, compare_graphs=args.compare_graphs, burst=BURST, rows=rows)
+                graphs=args.graphs, compare_graphs=args.compare_graphs, pairs=args.pairs, burst=BURST, rows=rows)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with args.out.open("x") as f:
         json.dump(meta, f)

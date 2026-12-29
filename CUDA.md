@@ -10,33 +10,53 @@ The experimental backend targets Qwen2.5-0.5B-Instruct on one NVIDIA GPU. Start 
 - CUDA graphs use stable page-table addresses with updated positions. The direct kernel reserves shared score storage for up to 2,560 tokens and loops over each live length. PyTorch graphs cover 128 positions to bound padded gathers. Both backends can run with `--no-graphs`.
 - The integration assumes the existing contiguous FP16 layout, one device and up to 16 streams. It is inference-only. The page allocator owns the indices. The launcher checks metadata and the kernel traps on invalid physical page numbers or position bounds.
 
-## What changed on the 4 GB RTX 3050 Ti Laptop GPU
+An invalid allocator-owned page index or position triggers a device trap. Restart the worker after such a fault. The harness checked malformed host arguments separately. No invalid page was observed during the stress runs.
 
-The six prompt shapes below use a counting instruction after repeated log text. Rates are aggregate output tokens per second for the full model's **decode phase**. Each cell shows PyTorch / direct CUDA. Columns are separate experiments with separate reference measurements.
+## Correctness before speed
 
-| Prompt lengths | Both graph limits at 128 | CUDA limit extended to 2,560 |
+[The kernel harness](results/audit/kernel_harness.json) checked the compiled source hash, deterministic repeats and stream behavior. All 72 seeded cases passed against FP64. The peak absolute error was 0.00097211. Six graph replays after page remapping were bitwise equal to eager execution. All 23 malformed host calls were rejected.
+
+The [matched](results/cuda_decode.json) and [extended](results/cuda_replay.json) traces agree on greedy IDs for **12 decode steps** across six shapes. On [64 free-running steps](results/audit/free.json), PyTorch agreed with Transformers on 19/19 sequences and CUDA on 17/19. The longer comparison includes synthetic inputs and chat prompts.
+
+**Strict parity fails in each saved decode trace.** At absolute tolerance 0.125 and relative tolerance 0.005, 74 of 27,348,480 logits miss. The [FP32 oracle](results/audit/compare.json) places those logits at ranks 354–150,155. PyTorch was closer to FP32 on all 74. The largest PyTorch FP16 deviation from FP32 anywhere in this test was 0.1874. Both paths agreed with FP32 on all 180 teacher-forced top choices. A separate gravity prompt illustrates how rounding can still affect generation. At step 3, an FP32 margin of 0.00297 became an exact tie on CUDA. The [worker math](results/cuda_worker_math.txt) and [default reduction](results/cuda_default_math.txt) diagnostics use different GEMM settings.
+
+## Separating the kernel from graph replay
+
+All measurements below are from **one RTX 3050 Ti Laptop GPU, 4 GB, Windows, PyTorch 2.7.1+cu126**. [Job-level SM clock samples](results/audit/conditions.json) include setup and idle intervals. Power labels come from the audit log and handoff. Clocks were unlocked. There is no clean, repeated mains-power series.
+
+The [four-arm experiment](results/audit/graph_ablation.json) rotated execution order after one warmup per arm. Each cell gives the median and observed range in milliseconds across six trials of four 2,048-token prompts, **on battery at 210–1,485 MHz**. Each trial measured 12 decode steps including blocking delivery of IDs. It excluded prefill, startup, graph capture, tokenization, scheduling and worker I/O. All arms recorded matching IDs.
+
+| Attention | Graph limit 128, eager at this length | Graph limit 2,560, replay at this length |
 |---|---:|---:|
-| 96 | 89.31 / 90.09 | 97.37 / 101.16 |
-| 512 | 18.08 / 26.98 | 19.50 / 77.12 |
-| 2,048 | 21.13 / 20.80 | 20.36 / 46.29 |
-| 72, 84, 96, 108 | 306.07 / 332.81 | 312.86 / 350.09 |
-| 128, 511, 1,024, 2,048 | 71.96 / 82.69 | 69.29 / 207.41 |
-| Four at 2,048 | 72.37 / 83.35 | 81.95 / 207.23 |
+| PyTorch gather + SDPA | 2,182 (1,950–2,322) | 620 (606–633) |
+| Direct CUDA | 1,988 (1,734–2,029) | 282 (275–289) |
 
-At four 2,048-token prompts the matched comparison showed a 1.15× gain. With extended replay the combined gain was 2.53×. The single 2,048-token matched comparison was slightly slower with CUDA. Rates divide 12 steps times batch width by median elapsed time over four alternating pairs after one warmup per path. Each step includes blocking delivery of token IDs to the host. Prefill, compilation, graph capture, tokenization, scheduling and pipe I/O are excluded. The two pools share weights. This is a small laptop experiment with variable system load.
+At fixed graph coverage the ratios of medians were 1.10× eager and 2.20× replayed for this batch. Across long shapes the eager ratios were 1.10–1.16×. With full replay, a single 2,048-token request only reached 1.15× while the mixed long batch reached 1.96×. Holding the direct kernel fixed and enabling replay accounts for most of the combined change. Broad PyTorch graphs pay for padded gathers even on short inputs. At the two short shapes, widening the graph made PyTorch take 2.08–3.01× as long. Reading only live positions makes wide graphs practical.
 
-### Single-layer profile
+### Sensitivity to power and load
 
-[CUDA event traces](results/cuda_attention.json) cover 15 shapes. The 16-request, 2,048-token case took 2,995 µs for PyTorch gather, KV expansion and attention versus 728 µs for direct attention. Incremental peak PyTorch allocation was 120 MiB versus 28 KiB for the output. This excludes the allocated KV arena, GPU shared memory and other model layers.
+These are ratios of PyTorch to CUDA median decode time at four 2,048-token prompts, four alternating pairs per trace after warmup. The last column changes both attention and graph coverage. The two audit reruns span **1.21–1.28× matched** and **4.11–8.05× combined**. The AC series overlapped another GPU job and is included to show the confound. Neither series establishes a portable speedup.
 
-The profile uses a side stream, warmup, alternating order and medians of nine samples, with 16 graph replays of eight calls each per sample. The PyTorch path gets precomputed gather indices and a mask. Both paths exclude KV writes. An exploratory one-call graph profile showed that launch overhead can erase gains on short inputs. The unrolled microbenchmark isolates device work and should not be used as a serving speed estimate.
+| Conditions | Matched limits | Extended CUDA replay |
+|---|---:|---:|
+| AC, overlapping GPU job, 210–1,485 MHz | [1.28×](results/audit/matched.json) | [4.11×](results/audit/replay.json) |
+| Battery, 210–1,920 MHz matched and 210–1,485 MHz extended | [1.21×](results/audit/matched-2.json) | [8.05×](results/audit/replay-2.json) |
 
-## Numerical limits
+The original saved run lacks a power and clock log. Its matched trace also lacks both graph limits and the source hash. **Provenance not recorded** remains visible in the verifier. The historical replay and activation files lack the source hash too. New runs record it. No missing fields have been backfilled.
 
-- All 45 synthetic cases passed comparisons to PyTorch SDPA and an independent FP32 reconstruction, including ragged batches, page boundaries, masked NaNs and extreme scores. Maximum absolute errors were 0.001953 against SDPA and 0.000967 against FP32. The respective absolute/relative tolerance pairs were 0.003/0.003 and 0.0015/0.001.
-- [432 real attention calls](results/cuda_activations.json) were evaluated on the same per-layer inputs. Mean layer RMSE against FP32 was 0.0000692 for direct CUDA and 0.0000738 for PyTorch. These comparisons use the direct path's activations.
-- The six decoder workloads matched all 180 teacher-forced top-1 predictions and all greedy sequences in each experiment. **Strict logit parity failed.** In each run 74 of 27,348,480 logits exceeded the existing absolute 0.125 and relative 0.005 tolerance. The misses were concentrated in one step of the 96-token case. The largest absolute difference was 0.203125. The logit checks use eager execution, while timed generation uses the indicated graph settings.
-- On the independent Transformers suite, [worker math](results/cuda_worker_math.txt) matched 104/104 teacher-forced top-1 predictions. [PyTorch default reductions](results/cuda_default_math.txt) matched 103/104. The gravity prompt had a 0.015625 reference logit gap at step 3. The worker disables reduced-precision partial reductions for FP16 matrix multiplication. Exact token agreement on other prompts is not guaranteed. PyTorch remains the default.
+### Single-layer comparison
+
+At 16 × 2,048, the ratio of median times across the [AC profile](results/audit/attention.json) (210–1,830 MHz) and [battery comparator](results/audit/sdpa_gqa.json) (210–1,485 MHz) ranged from 4.34× to 5.07×. This isolates one layer. The default comparator gathers pages, expands KV heads sevenfold with `repeat_interleave` and calls masked SDPA.
+
+| Battery, 210–1,485 MHz, nine samples | Median µs (range) | Temporary allocation |
+|---|---:|---:|
+| Project PyTorch path | 5,276 (5,176–5,539) | 120 MiB |
+| SDPA with `enable_gqa=True` | 9,750 (9,350–10,039) | 386 MiB |
+| Direct CUDA | 1,040 (987–1,121) | 28 KiB |
+
+### Limits and next experiments
+
+[Three starts per backend](results/audit/e2e_speed.json) on battery at 210–1,485 MHz took 47.82–49.49 s for PyTorch and 49.79–120.22 s for CUDA. NVRTC compiles at each CUDA startup. A source- and environment-keyed compilation cache and graph buckets at 128, 512 and 2,560 positions are future experiments. Neither is enabled. This setup did not support a vLLM or FlashInfer comparison. No Linux GPU, second GPU, locked-clock, Compute Sanitizer or Nsight results are available.
 
 ## Reproduce
 
@@ -55,5 +75,3 @@ python verify_cuda.py
 & $py check_schedule.py --attention cuda
 & $py check_worker.py --attention cuda
 ```
-
-Two diagnostic commands expose the known discrepancies. `python verify_cuda.py --strict` exits nonzero for any saved logit tolerance miss. `& $py check_gpu.py --direct` uses PyTorch's default reductions and exits nonzero for the observed token mismatch.

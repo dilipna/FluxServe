@@ -1,0 +1,259 @@
+{
+ "slots": 16,
+ "serve_args": [
+  "--slots",
+  "16",
+  "--kv-mib",
+  "30",
+  "--attention",
+  "cuda"
+ ],
+ "rounds": [
+  {
+   "round": 0,
+   "requests": 120,
+   "finishes": {
+    "stop": 30,
+    "length": 29,
+    "cancelled": 15,
+    "rejected": 46
+   },
+   "reject_reasons": [
+    "queue full"
+   ],
+   "rejected_by_kind": {
+    "short": 34,
+    "medium": 7,
+    "long": 5
+   },
+   "problems": [],
+   "cancel_after_finish_races": 3,
+   "duplicate_rejections": 5,
+   "duplicate_attempts": 5,
+   "wall_s": 23.5,
+   "output_tokens": 1702,
+   "first_token_ms": {
+    "p50": 10065.9,
+    "p95": 13390.9,
+    "max": 13663.4
+   },
+   "first_token_by_kind": {
+    "short": {
+     "n": 44,
+     "p50": 11234.1,
+     "max": 13663.4
+    },
+    "medium": {
+     "n": 9,
+     "p50": 9979.3,
+     "max": 13438.8
+    },
+    "long": {
+     "n": 6,
+     "p50": 11359.6,
+     "max": 13081.8
+    }
+   },
+   "cancel_ack_ms": {
+    "n": 15,
+    "p50": 40.9,
+    "max": 168.9
+   },
+   "peak_active": 13,
+   "peak_pending": 32,
+   "peak_committed": 160,
+   "stats_samples": 97,
+   "idle_slots_with_backlog_samples": 47,
+   "final_stats": {
+    "active": 0,
+    "pending": 0,
+    "kv_bytes": 31457280,
+    "total_pages": 160,
+    "assigned_pages": 0,
+    "free_pages": 160,
+    "committed_pages": 0,
+    "live_tokens": 0,
+    "tail_tokens": 0,
+    "prefill_tokens": 0,
+    "policy": "adaptive"
+   }
+  },
+  {
+   "round": 1,
+   "requests": 120,
+   "finishes": {
+    "stop": 36,
+    "length": 26,
+    "cancelled": 14,
+    "rejected": 44
+   },
+   "reject_reasons": [
+    "queue full"
+   ],
+   "rejected_by_kind": {
+    "short": 29,
+    "medium": 8,
+    "long": 7
+   },
+   "problems": [],
+   "cancel_after_finish_races": 3,
+   "duplicate_rejections": 5,
+   "duplicate_attempts": 5,
+   "wall_s": 26.4,
+   "output_tokens": 1333,
+   "first_token_ms": {
+    "p50": 10703.7,
+    "p95": 15260.7,
+    "max": 15459.1
+   },
+   "first_token_by_kind": {
+    "short": {
+     "n": 40,
+     "p50": 7900.8,
+     "max": 15459.1
+    },
+    "medium": {
+     "n": 15,
+     "p50": 11433.0,
+     "max": 15415.4
+    },
+    "long": {
+     "n": 7,
+     "p50": 13202.2,
+     "max": 15242.4
+    }
+   },
+   "cancel_ack_ms": {
+    "n": 14,
+    "p50": 106.4,
+    "max": 391.5
+   },
+   "peak_active": 15,
+   "peak_pending": 32,
+   "peak_committed": 160,
+   "stats_samples": 104,
+   "idle_slots_with_backlog_samples": 56,
+   "final_stats": {
+    "active": 0,
+    "pending": 0,
+    "kv_bytes": 31457280,
+    "total_pages": 160,
+    "assigned_pages": 0,
+    "free_pages": 160,
+    "committed_pages": 0,
+    "live_tokens": 0,
+    "tail_tokens": 0,
+    "prefill_tokens": 0,
+    "policy": "adaptive"
+   }
+  },
+  {
+   "round": 2,
+   "requests": 120,
+   "finishes": {
+    "stop": 35,
+    "length": 37,
+    "cancelled": 13,
+    "rejected": 35
+   },
+   "reject_reasons": [
+    "queue full"
+   ],
+   "rejected_by_kind": {
+    "short": 25,
+    "medium": 6,
+    "long": 4
+   },
+   "problems": [],
+   "cancel_after_finish_races": 2,
+   "duplicate_rejections": 5,
+   "duplicate_attempts": 5,
+   "wall_s": 25.7,
+   "output_tokens": 2296,
+   "first_token_ms": {
+    "p50": 6432.2,
+    "p95": 14069.6,
+    "max": 14474.9
+   },
+   "first_token_by_kind": {
+    "short": {
+     "n": 52,
+     "p50": 6329.9,
+     "max": 14132.6
+    },
+    "medium": {
+     "n": 17,
+     "p50": 6432.2,
+     "max": 14474.9
+    },
+    "long": {
+     "n": 3,
+     "p50": 11716.8,
+     "max": 13178.8
+    }
+   },
+   "cancel_ack_ms": {
+    "n": 13,
+    "p50": 88.9,
+    "max": 144.7
+   },
+   "peak_active": 16,
+   "peak_pending": 32,
+   "peak_committed": 155,
+   "stats_samples": 103,
+   "idle_slots_with_backlog_samples": 54,
+   "final_stats": {
+    "active": 0,
+    "pending": 0,
+    "kv_bytes": 31457280,
+    "total_pages": 160,
+    "assigned_pages": 0,
+    "free_pages": 160,
+    "committed_pages": 0,
+    "live_tokens": 0,
+    "tail_tokens": 0,
+    "prefill_tokens": 0,
+    "policy": "adaptive"
+   }
+  }
+ ],
+ "probes": [
+  {
+   "when": "after_warmup",
+   "allocated": 1044786688,
+   "reserved": 1442840576,
+   "max_allocated": 1049959936,
+   "max_reserved": 1442840576
+  },
+  {
+   "when": "after_round_0",
+   "allocated": 1053306368,
+   "reserved": 1449132032,
+   "max_allocated": 1065893376,
+   "max_reserved": 1449132032
+  },
+  {
+   "when": "after_round_1",
+   "allocated": 1053306368,
+   "reserved": 1507852288,
+   "max_allocated": 1125074432,
+   "max_reserved": 1507852288
+  },
+  {
+   "when": "after_round_2",
+   "allocated": 1053306368,
+   "reserved": 1507852288,
+   "max_allocated": 1125074432,
+   "max_reserved": 1507852288
+  }
+ ],
+ "pressure": {
+  "accepted": 34,
+  "queue_full": 14,
+  "finished": 34,
+  "unique_terminal": true,
+  "unfinished": []
+ },
+ "exit": 0,
+ "stderr_tail": ""
+}

@@ -40,8 +40,17 @@ def attention(report):
 
 
 def decode(report, cutoff):
-    require(report.get("cuda_graph", 128) == cutoff and report.get("torch_graph", 128) == 128,
-            "unexpected replay limits")
+    if "source" in report:
+        require(report["source"] == hashlib.sha256(Path("attention.cu").read_bytes()).hexdigest(),
+                "kernel source differs from the measured source")
+    missing = [k for k in ("torch_graph", "cuda_graph", "source") if k not in report]
+    if missing:
+        # Older reports predate this metadata; say so instead of assuming the documented settings.
+        print("Provenance not recorded in this report:", ", ".join(missing))
+    # Only the historical matched report predates both graph fields.
+    legacy = cutoff == 128 and all(k not in report for k in ("cuda_graph", "torch_graph", "source"))
+    require(legacy or (report.get("cuda_graph") == cutoff and report.get("torch_graph") == 128),
+            "unexpected or missing replay limits")
     require([tuple(c["lengths"]) for c in report["cases"]] == SHAPES, "missing model case")
     total, outside, peak = 0, 0, 0
     for case in report["cases"]:
@@ -65,7 +74,8 @@ def decode(report, cutoff):
         a, b = [12000*n/timings([r["decode_ms"] for r in rows if r["backend"] == name], 4)
                 for name in ("torch", "cuda")]
         print(f"{case['lengths']}: {a:.2f} / {b:.2f} tok/s, {b/a:.2f}x")
-    print(f"CUDA graph limit {cutoff}. Tokens match. Logits outside tolerance: "
+    limit = report.get("cuda_graph", "unknown")
+    print(f"CUDA graph limit {limit}. Tokens match for 12 decode steps. Logits outside tolerance: "
           f"{outside}/{total}. Peak absolute error {peak}.")
     return outside
 
@@ -80,6 +90,12 @@ def main():
 
     attention(load("attention"))
     records = load("activations")
+    if isinstance(records, list):
+        print("Provenance not recorded for the activation trace: source")
+    else:
+        require(records["source"] == hashlib.sha256(Path("attention.cu").read_bytes()).hexdigest(),
+                "activation kernel source mismatch")
+        records = records["records"]
     require([r["layer"] for r in records] == list(range(24))*18, "missing layer")
     for name in ("torch", "cuda"):
         print(name, "mean layer RMSE vs FP32", mean(r[name]["rmse"] for r in records))

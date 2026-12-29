@@ -1,1 +1,4 @@
+* text=auto eol=lf
 *.cu text eol=lf
+*.safetensors binary
+*.whl binary

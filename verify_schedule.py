@@ -1,5 +1,6 @@
 """Validate the complete trial matrix and report latency tradeoffs offline."""
 import argparse
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -8,8 +9,11 @@ from statistics import median
 from bench_schedule import CASES, LOG_CASES, MODES, plan, policy_for
 
 
-def validate(meta, rows):
+def validate(meta, rows, require_bounded=False):
     cases = LOG_CASES if meta.get("logs") else CASES
+    # The reported results use the bounded controller; its turn cap must not depend on optional metadata.
+    if require_bounded and meta.get("controller") != "bounded":
+        raise ValueError("expected the bounded adaptive controller")
     if len(rows) != len(list(plan(cases))) or meta["target_ms"] != policy_for("adaptive").target_ms:
         raise ValueError("incomplete or incompatible experiment")
     reference = {}
@@ -55,9 +59,9 @@ def measure(row):
     return max(gaps), row["stamps"][-1][0] - arrival, gaps
 
 
-def report(path):
+def report(path, require_bounded=False):
     meta, *rows = map(json.loads, path.read_text().splitlines())
-    validate(meta, rows)
+    validate(meta, rows, require_bounded)
     print(f"{len(rows)} verified trials. All IDs match within each arrival pattern.")
     print("length policy    median worst gap   median new TTFT    gaps over target")
     for _, length in LOG_CASES if meta.get("logs") else CASES:
@@ -89,6 +93,14 @@ if __name__ == "__main__":
     parser.add_argument("path", type=Path, nargs="?")
     selected = parser.parse_args().path
     if selected:
-        paired(report(selected))
+        # Only the two unchanged legacy traces predate the controller field.
+        legacy = hashlib.sha256(selected.read_text().encode()).hexdigest() in (
+            "f2de929191e7b0269ff1ac3bf5cbd519aa80f0ae5e5be0038dac7a7eb83a9a24",
+            "9589bef5fbf812ef4cfc6697c079d8c5213dac1fe0904955c2387cdd543d56a3",
+        )
+        try:
+            paired(report(selected, require_bounded=not legacy))
+        except ValueError as exc:
+            parser.error(str(exc))
     else:
-        paired(report(Path("results/bounded.jsonl")) + report(Path("results/bounded_logs.jsonl")))
+        paired(report(Path("results/bounded.jsonl"), True) + report(Path("results/bounded_logs.jsonl"), True))

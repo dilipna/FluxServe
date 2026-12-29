@@ -1,5 +1,6 @@
 """Paired full-model decoding on identical GPU-resident weights."""
 import argparse
+import hashlib
 from pathlib import Path
 from time import perf_counter_ns
 import json
@@ -93,7 +94,8 @@ def main():
     pools = [ref.pool, direct]
     data = dict(gpu=torch.cuda.get_device_name(), torch=torch.__version__,
                 cuda=torch.version.cuda, warmups=1, decode_steps=12, cases=[],
-                torch_graph=ref.pool.graph_width, cuda_graph=direct.graph_width)
+                torch_graph=ref.pool.graph_width, cuda_graph=direct.graph_width,
+                source=hashlib.sha256(Path("attention.cu").read_bytes()).hexdigest())
     with torch.inference_mode():
         for lengths in SHAPES:
             inputs = prompts(ref.tok, lengths)

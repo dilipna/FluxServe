@@ -116,3 +116,11 @@ class TestPolicy(unittest.TestCase):
         rows[3]["ids"][0][0] += 1
         with self.assertRaises(ValueError):
             validate(meta, rows)
+
+    def test_reported_results_require_bounded_controller(self):
+        meta, *rows = map(json.loads, Path("results/bounded.jsonl").read_text().splitlines())
+        validate(meta, rows, require_bounded=True)
+        # Removing the key used to switch off the turn-cap check silently.
+        meta.pop("controller")
+        with self.assertRaisesRegex(ValueError, "bounded"):
+            validate(meta, rows, require_bounded=True)

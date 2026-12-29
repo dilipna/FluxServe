@@ -3,14 +3,32 @@ import argparse
 import json
 from pathlib import Path
 
-from baseline import MODEL, REVISION, SHAPES, WEIGHTS, schedule
+from baseline import FILES, MODEL, REVISION, SHAPES, WEIGHTS, schedule
 from metrics import summarize
+
+# Fingerprints of the fixed benchmark inputs under the pinned tokenizer. They do not depend on the seed and
+# are identical in every saved run; a changed prompt builder or tokenizer must update them deliberately.
+INPUTS = {
+    "1x128": "a70c6d1ca3e9fdc420cdd2f026c8cef6675db1314e65516653ebf6d2ef051b08",
+    "1x512": "90a541c86cb48595b8ba30a19736f25116af12b1543d91f8e295217c60e2a975",
+    "1x2048": "44af3231db7e53e753768c52b9d38af23880e8782e11cdb1344a393a7669a7dc",
+    "2x512": "57ebcc21978f5858601a9164a3a01ba3493eb6a1b8e7016ed74d44a92e7f338c",
+    "4x512": "19dddc844edff2b7aa328e024a1bcbfa793619256d0718a8bc1952587595d2bb",
+}
 
 
 def reconstruct(meta, rows):
     if (meta["model"], meta["revision"], meta["weights_sha256"]) != (
             MODEL, REVISION, WEIGHTS):
         raise ValueError("unexpected model")
+    if (meta.get("config_sha256"), meta.get("dtype"), meta.get("attention")) != (
+            FILES["config.json"], "float16", "sdpa"):
+        raise ValueError("unexpected model configuration")
+    hashes = meta.get("input_ids_sha256", {})
+    if sorted(hashes) != sorted(f"{b}x{p}" for b, p in SHAPES):
+        raise ValueError("missing input fingerprints")
+    if hashes != INPUTS:
+        raise ValueError("unexpected input fingerprints")
     if meta["rounds"] < 1 or meta["warmups"] < 1 or meta["tokens"] < 2:
         raise ValueError("invalid run settings")
     if [tuple(pair) for pair in meta["verified_shapes"]] != SHAPES:

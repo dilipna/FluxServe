@@ -38,13 +38,26 @@ class Scheduler:
             raise ValueError("queue full")
         if type(limit) is not int or not 1 <= limit <= 512:
             raise ValueError("tokens must be an integer between 1 and 512")
-        if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 32768:
-            raise ValueError("expected a nonempty prompt up to 32768 characters")
-        ids = self.tok.apply_chat_template([{"role": "user", "content": prompt}],
-                                           add_generation_prompt=True)
-        if len(ids) > 2048 or len(ids) + limit - 1 > self.pool.capacity:
+        ids = self.encode_prompt(self.tok, prompt)
+        if len(ids) + limit - 1 > self.pool.capacity:
             raise ValueError("prompt exceeds context capacity (2048 input tokens)")
         self.pending[key] = Request(key, ids, limit)
+
+    @staticmethod
+    def encode_prompt(tokenizer, prompt):
+        if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 32768:
+            raise ValueError("expected a nonempty prompt up to 32768 characters")
+        try:
+            # JSON can carry unpaired surrogates (e.g. "\ud800"). The Rust tokenizer raises TypeError on
+            # them, which would otherwise escape command() and end the worker with every active stream.
+            prompt.encode("utf-8")
+        except UnicodeEncodeError:
+            raise ValueError("prompt must be valid Unicode text (unpaired surrogate)") from None
+        ids = tokenizer.apply_chat_template([{"role": "user", "content": prompt}],
+                                           add_generation_prompt=True)
+        if len(ids) > 2048:
+            raise ValueError("prompt exceeds context capacity (2048 input tokens)")
+        return ids
 
     def _release(self, i):
         self.pool.release(i)

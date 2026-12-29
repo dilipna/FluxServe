@@ -11,7 +11,7 @@ from scheduler import Scheduler
 from policy import Policy
 
 
-def load_scheduler(path, slots, graphs=False, paged=False, page_count=640, attention="torch"):
+def load_scheduler(path, slots, graphs=False, paged=False, page_count=640, attention="torch", *, chat_prompt=None):
     from baseline import FILES
     for name in FILES:
         if not (path / name).is_file():
@@ -27,8 +27,10 @@ def load_scheduler(path, slots, graphs=False, paged=False, page_count=640, atten
         raise ValueError("CUDA unavailable. Check the GPU driver and PyTorch installation")
     from runtime import Engine, BatchPool
     from transformers import AutoTokenizer
-    engine = Engine(path)
     tokenizer = AutoTokenizer.from_pretrained(path, local_files_only=True)
+    if chat_prompt is not None:
+        Scheduler.encode_prompt(tokenizer, chat_prompt)
+    engine = Engine(path)
     if paged:
         from paged import PagedPool
         pool = PagedPool(engine, slots, page_count, attention=attention)
@@ -45,7 +47,18 @@ def command(scheduler, line):
         obj = json.loads(line)
         if not isinstance(obj, dict):
             raise ValueError("expected a JSON object")
+        # JSON escapes may decode to lone surrogates. Reject them before
+        # tokenization and before echoing a malformed ID to a client.
         key = obj.get("id")
+        for field in ("id", "cancel"):
+            value = obj.get(field)
+            if isinstance(value, str):
+                try:
+                    value.encode("utf-8")
+                except UnicodeEncodeError:
+                    if field == "id":
+                        key = None
+                    raise ValueError(f"invalid Unicode in {field}") from None
         if set(obj) == {"stats"} and obj["stats"] is True:
             pool = scheduler.pool
             stats = dict(active=len(scheduler.active), pending=len(scheduler.pending),

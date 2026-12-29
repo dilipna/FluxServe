@@ -43,3 +43,19 @@ class TestCudaReports(unittest.TestCase):
                                  "--cache", "dense"], text=True, capture_output=True, timeout=30)
         self.assertEqual(result.returncode, 2)
         self.assertIn("requires paged", result.stderr)
+
+    def test_decode_provenance(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            decode(self.data("decode"), 128)
+        self.assertIn("Provenance not recorded", out.getvalue())
+        d = self.data("replay")
+        d["source"] = "0" * 64
+        with redirect_stdout(io.StringIO()), self.assertRaisesRegex(ValueError, "kernel source"):
+            decode(d, 2560)
+
+    def test_replay_requires_graph_limit(self):
+        d = self.data("replay")
+        del d["cuda_graph"]
+        with redirect_stdout(io.StringIO()), self.assertRaisesRegex(ValueError, "replay limits"):
+            decode(d, 2560)

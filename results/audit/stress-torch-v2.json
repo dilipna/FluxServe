@@ -1,0 +1,257 @@
+{
+ "slots": 16,
+ "serve_args": [
+  "--slots",
+  "16",
+  "--kv-mib",
+  "30"
+ ],
+ "rounds": [
+  {
+   "round": 0,
+   "requests": 120,
+   "finishes": {
+    "stop": 35,
+    "length": 26,
+    "cancelled": 13,
+    "rejected": 46
+   },
+   "reject_reasons": [
+    "queue full"
+   ],
+   "rejected_by_kind": {
+    "short": 35,
+    "medium": 6,
+    "long": 5
+   },
+   "problems": [],
+   "cancel_after_finish_races": 4,
+   "duplicate_rejections": 5,
+   "duplicate_attempts": 5,
+   "wall_s": 23.3,
+   "output_tokens": 1603,
+   "first_token_ms": {
+    "p50": 10772.6,
+    "p95": 12767.6,
+    "max": 13753.6
+   },
+   "first_token_by_kind": {
+    "short": {
+     "n": 44,
+     "p50": 10772.6,
+     "max": 13606.3
+    },
+    "medium": {
+     "n": 10,
+     "p50": 11807.9,
+     "max": 12767.6
+    },
+    "long": {
+     "n": 7,
+     "p50": 10890.4,
+     "max": 13753.6
+    }
+   },
+   "cancel_ack_ms": {
+    "n": 13,
+    "p50": 72.6,
+    "max": 109.0
+   },
+   "peak_active": 12,
+   "peak_pending": 32,
+   "peak_committed": 160,
+   "stats_samples": 103,
+   "idle_slots_with_backlog_samples": 53,
+   "final_stats": {
+    "active": 0,
+    "pending": 0,
+    "kv_bytes": 31457280,
+    "total_pages": 160,
+    "assigned_pages": 0,
+    "free_pages": 160,
+    "committed_pages": 0,
+    "live_tokens": 0,
+    "tail_tokens": 0,
+    "prefill_tokens": 0,
+    "policy": "adaptive"
+   }
+  },
+  {
+   "round": 1,
+   "requests": 120,
+   "finishes": {
+    "stop": 36,
+    "length": 29,
+    "cancelled": 18,
+    "rejected": 37
+   },
+   "reject_reasons": [
+    "queue full"
+   ],
+   "rejected_by_kind": {
+    "short": 24,
+    "medium": 10,
+    "long": 3
+   },
+   "problems": [],
+   "cancel_after_finish_races": 2,
+   "duplicate_rejections": 5,
+   "duplicate_attempts": 5,
+   "wall_s": 26.1,
+   "output_tokens": 1662,
+   "first_token_ms": {
+    "p50": 7317.8,
+    "p95": 15294.8,
+    "max": 17191.7
+   },
+   "first_token_by_kind": {
+    "short": {
+     "n": 44,
+     "p50": 8570.0,
+     "max": 16701.7
+    },
+    "medium": {
+     "n": 12,
+     "p50": 5067.5,
+     "max": 14982.7
+    },
+    "long": {
+     "n": 9,
+     "p50": 9880.2,
+     "max": 17191.7
+    }
+   },
+   "cancel_ack_ms": {
+    "n": 18,
+    "p50": 76.9,
+    "max": 341.2
+   },
+   "peak_active": 16,
+   "peak_pending": 32,
+   "peak_committed": 160,
+   "stats_samples": 109,
+   "idle_slots_with_backlog_samples": 61,
+   "final_stats": {
+    "active": 0,
+    "pending": 0,
+    "kv_bytes": 31457280,
+    "total_pages": 160,
+    "assigned_pages": 0,
+    "free_pages": 160,
+    "committed_pages": 0,
+    "live_tokens": 0,
+    "tail_tokens": 0,
+    "prefill_tokens": 0,
+    "policy": "adaptive"
+   }
+  },
+  {
+   "round": 2,
+   "requests": 120,
+   "finishes": {
+    "stop": 34,
+    "length": 37,
+    "cancelled": 11,
+    "rejected": 38
+   },
+   "reject_reasons": [
+    "queue full"
+   ],
+   "rejected_by_kind": {
+    "short": 29,
+    "medium": 5,
+    "long": 4
+   },
+   "problems": [],
+   "cancel_after_finish_races": 3,
+   "duplicate_rejections": 5,
+   "duplicate_attempts": 5,
+   "wall_s": 27.8,
+   "output_tokens": 2326,
+   "first_token_ms": {
+    "p50": 7083.0,
+    "p95": 15841.1,
+    "max": 16171.4
+   },
+   "first_token_by_kind": {
+    "short": {
+     "n": 51,
+     "p50": 6245.7,
+     "max": 16171.4
+    },
+    "medium": {
+     "n": 18,
+     "p50": 7514.6,
+     "max": 15978.0
+    },
+    "long": {
+     "n": 3,
+     "p50": 12860.3,
+     "max": 13954.7
+    }
+   },
+   "cancel_ack_ms": {
+    "n": 11,
+    "p50": 65.0,
+    "max": 116.0
+   },
+   "peak_active": 16,
+   "peak_pending": 32,
+   "peak_committed": 157,
+   "stats_samples": 118,
+   "idle_slots_with_backlog_samples": 67,
+   "final_stats": {
+    "active": 0,
+    "pending": 0,
+    "kv_bytes": 31457280,
+    "total_pages": 160,
+    "assigned_pages": 0,
+    "free_pages": 160,
+    "committed_pages": 0,
+    "live_tokens": 0,
+    "tail_tokens": 0,
+    "prefill_tokens": 0,
+    "policy": "adaptive"
+   }
+  }
+ ],
+ "probes": [
+  {
+   "when": "after_warmup",
+   "allocated": 1044786688,
+   "reserved": 1461714944,
+   "max_allocated": 1053526528,
+   "max_reserved": 1461714944
+  },
+  {
+   "when": "after_round_0",
+   "allocated": 1053306368,
+   "reserved": 1579155456,
+   "max_allocated": 1108921344,
+   "max_reserved": 1579155456
+  },
+  {
+   "when": "after_round_1",
+   "allocated": 1053306368,
+   "reserved": 1581252608,
+   "max_allocated": 1123747328,
+   "max_reserved": 1581252608
+  },
+  {
+   "when": "after_round_2",
+   "allocated": 1053306368,
+   "reserved": 1635778560,
+   "max_allocated": 1123747328,
+   "max_reserved": 1635778560
+  }
+ ],
+ "pressure": {
+  "accepted": 34,
+  "queue_full": 14,
+  "finished": 34,
+  "unique_terminal": true,
+  "unfinished": []
+ },
+ "exit": 0,
+ "stderr_tail": ""
+}

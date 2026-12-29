@@ -1,6 +1,13 @@
 """One offline turn with the FluxServe engine."""
 import argparse
 from pathlib import Path
+import sys
+
+
+def utf8_output(stream=sys.stdout):
+    """Model text can include any character. Windows pipes and files default to the ANSI code page."""
+    if not stream.isatty() and hasattr(stream, "reconfigure"):
+        stream.reconfigure(encoding="utf-8")
 
 
 def main():
@@ -15,10 +22,11 @@ def main():
         parser.error("generate between 1 and 512 tokens")
     from serve import load_scheduler
     try:
-        scheduler = load_scheduler(args.model, 1)
+        scheduler = load_scheduler(args.model, 1, chat_prompt=args.prompt)
         scheduler.submit('chat', args.prompt, args.tokens)
     except ValueError as exc:
         parser.error(str(exc))
+    utf8_output()
     while scheduler:
         for event in scheduler.tick():
             print(event['delta'], end='', flush=True)

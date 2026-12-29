@@ -1,0 +1,11 @@
+[
+ "1x128 aligned reference passed, max logit error 0.00000, split prefill 0.03320",
+ "1x512 aligned reference passed, max logit error 0.00000, split prefill 0.03320",
+ "1x2048 aligned reference passed, max logit error 0.00000, split prefill 0.05469",
+ "2x512 aligned reference passed, max logit error 0.00000, split prefill 0.04785",
+ "4x512 aligned reference passed, max logit error 0.00000, split prefill 0.03516",
+ "1x37 aligned reference passed, max logit error 0.00000, split prefill 0.04297",
+ "1x38 aligned reference passed, max logit error 0.00000, split prefill 0.07812",
+ "1x36 aligned reference passed, max logit error 0.00000, split prefill 0.02734",
+ "1x35 aligned reference passed, max logit error 0.00000, split prefill 0.04297"
+]

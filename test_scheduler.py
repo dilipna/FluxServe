@@ -1,3 +1,4 @@
+import json
 import unittest
 from scheduler import Scheduler
 from serve import command
@@ -95,3 +96,30 @@ class TestScheduler(unittest.TestCase):
             self.s.submit(key, "1", 2)
         with self.assertRaisesRegex(ValueError, "queue full"):
             self.s.submit("e", "1", 2)
+
+
+class RustLikeTokenizer(Tokenizer):
+    """Like the real tokenizers package: unpaired surrogates raise TypeError, not ValueError."""
+
+    def apply_chat_template(self, messages, **kwargs):
+        try:
+            messages[0]["content"].encode("utf-8")
+        except UnicodeEncodeError:
+            raise TypeError("TextEncodeInput must be Union[TextInputSequence, Tuple[InputSequence, InputSequence]]") from None
+        return super().apply_chat_template(messages, **kwargs)
+
+
+class TestUnpairedSurrogate(unittest.TestCase):
+    def test_worker_command_returns_error(self):
+        s = Scheduler(Pool(), RustLikeTokenizer(), 4)
+        for raw in ['{"id":"x","prompt":"\\ud800","tokens":2}', '{"id":"y","prompt":"1\\udfff1"}']:
+            event = command(s, raw.encode())
+            self.assertIn("error", event)
+            self.assertIn("surrogate", event["error"])
+        self.assertFalse(s)
+        # A JSON surrogate pair decodes to one ordinary character and still reaches the tokenizer
+        # (which, in this fake, accepts digits only).
+        self.assertEqual(json.loads('"\\ud83d\\ude00"'), "\U0001f600")
+        with self.assertRaises(ValueError) as caught:
+            s.submit("z", "\U0001f600", 2)
+        self.assertNotIn("surrogate", str(caught.exception))

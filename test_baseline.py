@@ -1,8 +1,12 @@
+import json
+from pathlib import Path
 import unittest
 
-from baseline import MODEL, REVISION, SHAPES, WEIGHTS, make_inputs, schedule
+from baseline import FILES, MODEL, REVISION, SHAPES, WEIGHTS, make_inputs, schedule
 from metrics import percentile, summarize
 from verify import reconstruct
+
+INPUTS = json.loads(Path('results/seed42/environment.json').read_text())['input_ids_sha256']
 
 
 class Fixture:
@@ -13,7 +17,9 @@ class Fixture:
 class TestBaseline(unittest.TestCase):
     def setUp(self):
         self.meta = dict(model=MODEL, revision=REVISION, weights_sha256=WEIGHTS,
-                         verified_shapes=SHAPES, seed=42, rounds=2, warmups=1, tokens=3)
+                         verified_shapes=SHAPES, seed=42, rounds=2, warmups=1, tokens=3,
+                         config_sha256=FILES["config.json"], dtype="float16", attention="sdpa",
+                         input_ids_sha256=dict(INPUTS))
         self.rows = [
             dict(round=i, batch=b, prompt=p, step_ms=[10, 2, 3],
                  peak_bytes=2**20, reserved_bytes=2**21, ids=[[1, 2, 3] for _ in range(b)])
@@ -72,6 +78,19 @@ class TestBaseline(unittest.TestCase):
     def test_reject_mixed_shapes(self):
         with self.assertRaises(ValueError):
             summarize(self.rows[:2])
+
+
+    def test_reject_changed_configuration(self):
+        # Audit mutations that verify.py used to accept silently.
+        for key, value in (("config_sha256", "0" * 64), ("dtype", "float32"), ("attention", "eager")):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "configuration"):
+                reconstruct(dict(self.meta, **{key: value}), self.rows)
+        broken = dict(self.meta, input_ids_sha256={"1x128": "0" * 64})
+        with self.assertRaisesRegex(ValueError, "fingerprints"):
+            reconstruct(broken, self.rows)
+        changed = dict(self.meta, input_ids_sha256=dict(INPUTS, **{"1x512": "0" * 64}))
+        with self.assertRaisesRegex(ValueError, "unexpected input fingerprints"):
+            reconstruct(changed, self.rows)
 
 
 if __name__ == "__main__":

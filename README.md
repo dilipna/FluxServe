@@ -38,7 +38,7 @@ $py = ".\.venv\Scripts\python.exe"
 & $py chat.py "What is the capital of France?" --tokens 32
 ```
 
-Qwen weights are a separate download under Apache-2.0 per the [model card](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct) · [Pinned checkpoint](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/tree/7ae557604adf67be50417f59c2c2f167def9a775)
+FluxServe code is available under the [MIT License](LICENSE). Qwen weights are a separate download under Apache-2.0 per the [model card](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct) · [Pinned checkpoint](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/tree/7ae557604adf67be50417f59c2c2f167def9a775)
 
 ## Stream multiple requests
 

@@ -1,5 +1,7 @@
 # FluxServe
 
+[![CPU evidence checks](https://github.com/dilipna/FluxServe/actions/workflows/cpu-checks.yml/badge.svg?branch=main)](https://github.com/dilipna/FluxServe/actions/workflows/cpu-checks.yml)
+
 FluxServe is a single-GPU inference worker for Qwen2.5-0.5B-Instruct. It implements the decoder, continuous batching, streaming, cancellation and a paged KV cache. The default PyTorch path matched Hugging Face Transformers token for token on [19 sequences of 64 steps](results/audit/free.json). An experimental CUDA kernel reads KV pages directly.
 
 ```text
@@ -8,6 +10,19 @@ UTF-8 JSON Lines → FIFO admission with KV reservations → adaptive chunked pr
                  → PyTorch gather + SDPA     → graph replay through position 128
                  → or direct CUDA via NVRTC  → graph replay through position 2,560
 ```
+
+## Check the results without a GPU
+
+With Git and Python 3.10, run the tests and recompute the [release measurements](results/ac) using only the standard library.
+
+```shell
+git clone https://github.com/dilipna/FluxServe.git
+cd FluxServe
+python -m unittest discover -v
+python verify_release.py
+```
+
+For the implementation, start with the [scheduler](scheduler.py), [paged cache](paged.py) and [CUDA kernel](attention.cu). The [benchmark analysis](CUDA.md) separates attention changes from graph replay and explains the numerical differences.
 
 ## What held up in testing
 

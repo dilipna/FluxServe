@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FluxServe · GPU capacity planner</title>
+<meta name="description" content="Plan a burst of LLM requests, right-size a paged KV cache and generate a FluxServe command. Try measured GPU benchmarks with no installation.">
+<link rel="icon" href="mark.svg"><link rel="stylesheet" href="style.css">
+</head><body>
+<header><div class="wrap top">
+<a class="brand" href="#planner"><img src="mark.svg" width="34" height="34" alt="">FluxServe</a>
+<nav aria-label="Main"><a href="#planner">Planner</a><a href="#benchmarks">Benchmarks</a><a href="#guide">Quickstart</a></nav>
+<a class="repo" href="https://github.com/dilipna/FluxServe" target="_blank" rel="noopener"><i data-icon="git"></i> GitHub <i data-icon="up"></i></a>
+</div></header>
+<main class="wrap">
+<section id="planner">
+<div class="heading"><div><h1>Capacity planner</h1><p>See how many requests fit at once and size your GPU’s KV cache.</p></div>
+<div class="actions"><button id="share"><i data-icon="link"></i> Copy link</button><button class="primary" id="export"><i data-icon="down"></i> Export plan</button></div></div>
+<div class="layout">
+<div class="panel controls">
+<div class="between"><h2><i data-icon="sliders"></i>Workload</h2><button class="bare" id="reset"><i data-icon="reset"></i>Reset</button></div>
+<div class="model"><span class="chipicon"><i data-icon="chip"></i></span><div><strong>Qwen2.5-0.5B-Instruct</strong><small>FP16 · 12 KiB per cached token</small></div></div>
+<div id="presets" class="segments"><button data-preset="chat">Chat</button><button data-preset="docs">Long context</button><button data-preset="burst">Burst</button></div>
+<div id="personal"></div>
+<div id="imported" hidden></div>
+<button class="import" id="import"><i data-icon="upload"></i> Import workload</button>
+<hr><h2><i data-icon="server"></i>Worker settings</h2>
+<div id="machine"></div>
+<p class="hint">This estimates reservations on an empty worker. Set aside memory for weights, graphs and temporary tensors before choosing a cache budget.</p>
+</div>
+<div class="outputs">
+<article class="hero">
+<div class="heroContent"><div class="eyebrow"><span></span> CONCURRENT CAPACITY</div>
+<div class="score"><b id="fit">–</b> <span>of <b id="total">–</b></span></div>
+<div class="scoretext">requests fit at once</div>
+<div id="verdict" role="status"></div></div>
+<img class="illustration" alt="" src="stack.svg">
+</article>
+<article class="panel result">
+<div class="between"><h2><i data-icon="grid"></i>KV cache allocation</h2><button class="bare" id="explain"><i data-icon="info"></i>How it works</button></div>
+<div class="stats"><div><small>Reserved</small><strong id="reserved"></strong></div><div><small>Available</small><strong id="free"></strong></div><div><small>Utilization</small><strong id="usage"></strong></div></div>
+<div id="map" role="img"></div>
+<div class="legend"><span><em></em><span id="taken"></span></span><span><em></em><span id="remaining"></span></span><span>192 KiB / page</span></div>
+<div class="suggest"><i data-icon="bulb"></i><div><strong id="tip"></strong><p id="detail"></p></div><button id="adjust"></button></div>
+<button class="expand" id="breakdown" aria-expanded="false" aria-controls="table"><span>Request breakdown</span><i data-icon="arrow"></i></button>
+<div id="table" hidden></div>
+</article>
+<article class="panel command"><div class="between"><h2><i data-icon="terminal"></i>Launch command</h2><button class="bare" id="copy"><i data-icon="copy"></i>Copy</button></div>
+<pre id="cmd"></pre><p class="hint">Run in your FluxServe environment. <a href="#guide">Set up the worker →</a></p></article>
+</div></div>
+</section>
+<section id="benchmarks" hidden>
+<div class="heading"><div><h1>Benchmarks</h1><p>Explore the measurements behind the planner. These are recorded runs on one GPU.</p></div><a class="button" href="https://github.com/dilipna/FluxServe/tree/main/results/ac">Raw data <i data-icon="up"></i></a></div>
+<div class="spec">RTX 3050 Ti Laptop · 4 GB &nbsp; / &nbsp; Windows &nbsp; / &nbsp; PyTorch 2.7.1+cu126 &nbsp; / &nbsp; FP16 &nbsp; / &nbsp; AC power · unlocked clocks</div>
+<div class="panel evidence"><div class="between"><h2>Time to finish a batch</h2><select id="scenario" aria-label="Benchmark workload"><option value="4xshort">4 short prompts</option><option value="4x2000">4 long prompts</option><option value="1x2000">1 long prompt</option></select></div>
+<p id="benchNote"></p><div id="chart"></div><p class="hint">Median and full range over three starts per backend, after startup. Active SM clocks 210–1,545 MHz. The CUDA path changes both attention and graph coverage. <a href="https://github.com/dilipna/FluxServe/blob/main/CUDA.md">Read the controlled comparison ↗</a></p></div>
+<div class="panel evidence"><div class="between"><h2>When a long prompt arrives</h2><select id="arrival" aria-label="Incoming length"></select></div>
+<p>Compare the pause an existing user sees with the wait for a new user’s first token. Lower is better in both columns.</p>
+<div id="policies"></div><p class="hint">Medians over five trials per policy. Active SM clocks 780–1,485 MHz. Tokens matched within each scenario. <a href="https://github.com/dilipna/FluxServe/blob/main/verify_schedule.py">See the timing method ↗</a></p></div>
+<div class="panel evidence"><h2>Correctness limits</h2><p>Over 64 free-running steps, PyTorch matched Transformers on 19 of 19 sequences. The experimental CUDA backend matched 17 of 19. Strict logit parity fails on 74 of 27,348,480 values in each saved decode trace. Near ties can change output tokens.</p><a href="https://github.com/dilipna/FluxServe/blob/main/CUDA.md">Review numerical evidence ↗</a></div>
+</section>
+<section id="guide" hidden>
+<div class="heading"><div><h1>Quickstart</h1><p>Plan in your browser, then run inference on your own machine.</p></div></div>
+<article class="panel evidence"><h2>1. Try the planner anywhere</h2>
+<p>Choose a workload or import token counts. Adjust the cache or active slots until the whole burst fits. The tool uses the same reservation rules as the FluxServe worker. No GPU, model download or account is needed to plan.</p>
+<p>After installing the worker and fetching the model, save 1–16 generation requests as JSON Lines using the format in step 3. Exclude stats and cancellation messages. Run <code>python workload.py requests.jsonl counts.csv</code> in the project folder and import the resulting CSV. The tokenizer runs locally. Use a new output filename each time.</p><p>Use <strong>Copy link</strong> to share the counts and settings. The link does not include prompt text. Anyone you share it with can read those counts. <strong>Export plan</strong> saves a JSON file with per-request reservations and a command.</p><a href="#planner">Open planner →</a></article>
+<article class="panel evidence"><h2>2. Install the local worker</h2>
+<p>Tested with Windows, PowerShell, Git, Python 3.10 x64 and an NVIDIA RTX 3050 Ti Laptop with 4 GB VRAM. Allow room for a 2.7 GB wheel, extracted libraries and 1 GB of weights. Run each line from the same terminal.</p>
+<pre>git clone https://github.com/dilipna/FluxServe.git
+cd FluxServe
+py -3.10 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m pip install torch==2.7.1+cu126 --index-url https://download.pytorch.org/whl/cu126
+python -m pip check
+python fetch_model.py
+python chat.py "What is the capital of France?" --tokens 32</pre>
+<p>If your shell blocks activation, replace <code>python</code> with <code>.\.venv\Scripts\python.exe</code> after creating the environment. If you run out of memory, check free VRAM and reduce the cache and slot count.</p></article>
+<article class="panel evidence"><h2>3. Start your configured worker</h2><p>This command follows your current planner settings. The model stays on your machine. Keep this process local and use trusted inputs only.</p>
+<pre id="guideCmd"></pre><p>Wait for the ready event. Paste each line separately. The worker streams JSON with an ID, text deltas and a finish reason.</p>
+<pre>{"id":"a","prompt":"Name a city in France.","tokens":16}
+{"id":"b","prompt":"What is 2 + 2?","tokens":16}
+{"stats":true}</pre><p>To check cancellation and page recovery, stop the worker, then run <code>python check_client.py</code> in the same environment.</p>
+<a href="https://github.com/dilipna/FluxServe">Open the full setup and troubleshooting notes ↗</a></article>
+</section>
+</main>
+<footer class="wrap"><span>FluxServe &nbsp; / &nbsp; Single-GPU inference</span><a href="https://github.com/dilipna/FluxServe/blob/main/LICENSE">MIT license ↗</a></footer>
+<dialog id="modal"><div class="between"><h2 id="dialogTitle">Import workload</h2><button class="bare close" aria-label="Close dialog">✕</button></div>
+<div id="importBody"><p>Paste a CSV with one row per request in arrival order. Use 1–16 rows. Counts are processed locally. A shared plan link includes these numbers.</p><p class="hint">Input includes the chat template (1–2,048). Output is the maximum new tokens (1–512). Do not include prompt text.</p>
+<label for="csv">Token counts</label><textarea id="csv" rows="7" spellcheck="false" maxlength="2048" placeholder="input_tokens,max_new_tokens&#10;1024,128&#10;512,64"></textarea>
+<input id="file" type="file" accept=".csv,text/csv"><p id="error" role="alert"></p>
+<div class="between"><button id="sample">Load example</button><button id="use" class="primary">Apply workload</button></div></div>
+<div id="math" hidden><p>The KV cache holds the context used to generate each new token. Each FluxServe page stores 16 positions across 24 layers at 192 KiB per page.</p>
+<pre>positions = input + max output − 1
+pages = round up (positions ÷ 16)</pre>
+<p>We reserve the worst-case space for each request in order, starting from an empty worker. The first request that cannot fit waits, even if smaller ones behind it could fit.</p>
+<p>Each square shows a reserved or free page, ordered by request. Reservations include future growth. The worker allocates pages as tokens arrive. MiB values are rounded for display.</p>
+<p>This is a capacity bound for a burst, not a timeline. Early finishes can free space. It does not predict latency or guarantee that the full model fits your GPU.</p>
+<a href="https://github.com/dilipna/FluxServe/blob/main/pages.py">Inspect the page allocator ↗</a></div>
+<div id="manual" hidden><p>Select and copy the text below.</p><textarea readonly id="plain" rows="4"></textarea></div></dialog>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="app.mjs"></script>
+</body></html>

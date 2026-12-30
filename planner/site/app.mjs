@@ -17,7 +17,7 @@ const paths = {
 for (const icon of document.querySelectorAll('[data-icon]')) {
   icon.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[icon.dataset.icon]+'"/></svg>';
 }
-let state = {...presets.chat}, timer;
+let state = {...presets.chat}, timer, savedPlan;
 function notify(message) {
   set('toast',message);
   $('toast').hidden=false;
@@ -26,6 +26,15 @@ function notify(message) {
 }
 function route() {
   const hash=location.hash.slice(1);
+  if(hash==='trial') {
+    savedPlan=state;
+    state={...presets.chat};
+  } else if(savedPlan) {
+    if(hash==='planner') state=savedPlan;
+    savedPlan=undefined;
+  }
+  $('challenge').hidden=hash!=='trial';
+  $('invite').hidden=hash==='trial';
   if(hash.startsWith('plan=')) {
     try { state=decode(hash.slice(5)); }
     catch { state={...presets.chat}; notify('Invalid plan link. Showing the chat example.'); }
@@ -108,6 +117,16 @@ function render(source) {
     p.requests.map((r,i)=>'<tr><td>'+(i+1)+'</td><td>'+r.input+'</td><td>'+r.output+'</td><td>'+r.pages+'</td><td>'+(r.admitted?'Fits':i===p.fit?'Waiting':'Behind #'+(p.fit+1))+'</td></tr>').join('')+'</table>';
   set('cmd',p.command);
   set('guideCmd',p.command);
+  if(!$('challenge').hidden) {
+    const valid=!state.rows && ['count','input','output','slots'].every(k=>state[k]===presets.chat[k]);
+    const done=valid && p.cache===96;
+    set('goal',done?'Solved · 8 of 8 fit in 96 MiB':'Fit all eight requests using the smallest cache');
+    set('task',!valid?'Choose Chat to restore the original workload and slots.':
+      done?'Each request reserves 64 pages. Check the launch command below, then tell us what was unclear.':
+      p.waiting?'Change only the KV cache. Scroll to the allocation to see why requests queue.':
+      'All eight fit. Can you lower the cache budget further?');
+    $('hint').hidden=done;
+  }
 }
 $('breakdown').onclick=()=>{
   $('table').hidden=!$('table').hidden;
@@ -116,7 +135,7 @@ $('breakdown').onclick=()=>{
 for(const b of document.querySelectorAll('[data-preset]')) b.onclick=()=>update({...presets[b.dataset.preset]});
 $('reset').onclick=()=>update({...presets.chat});
 function dialog(id,title) {
-  for(const pane of ['importBody','manual','math']) $(pane).hidden=pane!==id;
+  for(const pane of ['importBody','manual','math','feedback']) $(pane).hidden=pane!==id;
   set('dialogTitle',title);
   $('modal').showModal();
 }
@@ -185,6 +204,30 @@ function policyChart() {
 }
 $('scenario').onchange=batchChart;
 $('arrival').onchange=policyChart;
+$('hint').onclick=()=>set('task','Look below the page map for Fit all 8. If you already have room, use the suggested smaller budget. Reset restores the challenge.');
+function draft() {
+  const outcome=$('outcome').value;
+  $('draft').hidden=!outcome;
+  if(!outcome) return;
+  const body=['Activity: '+$('attempt').value,'Outcome: '+outcome,'Focus: '+$('friction').value,
+    '', 'What did you expect, and what happened instead?', '',
+    'What would you use for this task today?', '',
+    '<!-- Please omit prompts, logs, private links and credentials. -->'].join('\n');
+  const url=new URL('https://github.com/dilipna/FluxServe/issues/new');
+  url.searchParams.set('title','[Trial] '+$('attempt').value+' — '+outcome);
+  url.searchParams.set('body',body);
+  $('review').href=url.href;
+  $('report').value=body.split('<!--')[0].trim();
+}
+for(const id of ['attempt','outcome','friction']) $(id).onchange=draft;
+for(const button of document.querySelectorAll('[data-feedback]')) button.onclick=()=>{
+  $('attempt').selectedIndex=!$('challenge').hidden?0:state.rows?2:1;
+  $('outcome').selectedIndex=0;
+  $('friction').selectedIndex=0;
+  draft();
+  dialog('feedback','Give feedback');
+};
+$('report').onfocus=()=>$('report').select();
 batchChart();
 policyChart();
 window.onhashchange=route;

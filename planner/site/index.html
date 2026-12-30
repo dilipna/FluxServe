@@ -14,6 +14,14 @@
 <section id="planner">
 <div class="heading"><div><h1>Capacity planner</h1><p>See how many requests fit at once and size your GPU’s KV cache.</p></div>
 <div class="actions"><button id="share"><i data-icon="link"></i> Copy link</button><button class="primary" id="export"><i data-icon="down"></i> Export plan</button></div></div>
+<aside id="invite" class="trialBar">
+<a href="#trial">Try a two-minute cache challenge →</a>
+<button class="bare" data-feedback>Give feedback</button>
+</aside>
+<aside id="challenge" class="trialBar" hidden>
+<div><strong id="goal"></strong><p id="task" role="status"></p></div>
+<div class="actions"><button id="hint">Hint</button><button class="primary" data-feedback>Give feedback</button><a href="#planner">Exit</a></div>
+</aside>
 <div class="layout">
 <div class="panel controls">
 <div class="between"><h2><i data-icon="sliders"></i>Workload</h2><button class="bare" id="reset"><i data-icon="reset"></i>Reset</button></div>
@@ -95,7 +103,22 @@ pages = round up (positions ÷ 16)</pre>
 <p>Each square shows a reserved or free page, ordered by request. Reservations include future growth. The worker allocates pages as tokens arrive. MiB values are rounded for display.</p>
 <p>This is a capacity bound for a burst, not a timeline. Early finishes can free space. It does not predict latency or guarantee that the full model fits your GPU.</p>
 <a href="https://github.com/dilipna/FluxServe/blob/main/pages.py">Inspect the page allocator ↗</a></div>
-<div id="manual" hidden><p>Select and copy the text below.</p><textarea readonly id="plain" rows="4"></textarea></div></dialog>
+<div id="manual" hidden><p>Select and copy the text below.</p><textarea readonly id="plain" rows="4"></textarea></div>
+<div id="feedback" hidden>
+<p>What happened when you tried FluxServe? Reports about blockers are especially useful.</p>
+<label for="attempt">What did you try?</label>
+<select id="attempt"><option>Cache challenge</option><option>Preset workload</option><option>My own workload</option><option>Local worker</option><option>Benchmarks</option></select>
+<label for="outcome">How far did you get?</label>
+<select id="outcome"><option value="">Choose an outcome</option><option>I got stuck</option><option>I finished but still have questions</option><option>I got the result I needed</option><option>This did not fit my use case</option></select>
+<label for="friction">Where would a change help most?</label>
+<select id="friction"><option>Unsure</option><option>Understanding the numbers</option><option>Importing counts</option><option>Choosing a configuration</option><option>Running the worker</option><option>Comparing with measured results</option><option>Model or hardware support</option><option>Something else</option><option>No change needed</option></select>
+<p>Only these choices go into the draft. Exclude prompts, logs, credentials and private links. GitHub requires sign-in and publishes your report under your username when you submit it.</p>
+<div id="draft" hidden>
+<a class="button primary" id="review" target="_blank" rel="noopener noreferrer">Review on GitHub ↗</a>
+<details><summary>No GitHub account? Copy the report</summary>
+<p>If someone invited you, send them this text directly with an example. Copying does not submit it.</p>
+<textarea id="report" readonly rows="7" aria-label="Feedback draft"></textarea></details>
+</div></div></dialog>
 <div id="toast" role="status" hidden></div>
 <script type="module" src="app.mjs"></script>
 </body></html>

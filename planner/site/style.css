@@ -135,3 +135,9 @@ h2{font-size:15px}
 #toast{width:85%;text-align:center}
 }
 @media(max-width:420px){.panel{padding:14px}.stats strong{font-size:14px}.stats small{font-size:12px}.legend{flex-wrap:wrap}.illustration{width:42%}.eyebrow{font-size:10px}.repo{gap:4px}.result h2 i{display:none}}
+.trialBar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;background:var(--tint);border:1px solid #c4e7dc;border-radius:10px;margin:0 0 18px;padding:10px 16px;font-size:13px}
+.trialBar .actions{flex-wrap:wrap}
+#challenge>div:first-child{flex:1 1 360px}
+#feedback select{display:block;width:100%;margin:5px 0 14px}
+#feedback summary{margin-top:14px;color:var(--green);cursor:pointer}
+@media(max-width:770px){.trialBar{order:-1;margin:0 0 12px}.heading{margin-bottom:6px}}

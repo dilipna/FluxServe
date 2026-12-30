@@ -4,7 +4,9 @@
 
 **[Try the capacity planner](https://fluxserve.glassy-emu-2099.chatgpt.site)** · [Inspect recorded GPU trials](https://fluxserve.glassy-emu-2099.chatgpt.site/#benchmarks) · [Run locally](https://fluxserve.glassy-emu-2099.chatgpt.site/#guide)
 
-How many prompts can a small GPU serve at once? Try the eight-request example. With an 80 MiB KV cache, six requests fit. Select **Fit all 8** to increase the cache to 96 MiB and generate the worker command. You can also import [your own token counts](planner/README.md). Planning runs in the browser. Actual generation runs on your GPU.
+**[Take the two-minute developer trial](https://fluxserve.glassy-emu-2099.chatgpt.site/#trial)**. Can you fit eight requests into the smallest possible KV cache? No GPU or installation required. Choose **Give feedback** even if you get stuck. Tell us what decision you were trying to make and where the planner helped or fell short.
+
+You can also import [your own token counts](planner/README.md). Planning runs in the browser. Actual generation runs on your GPU. [Share a public field report](https://github.com/dilipna/FluxServe/issues/new?template=trial.md) after trying either path. Keep prompts, logs and private data out of issues.
 
 FluxServe is a single-GPU inference worker for Qwen2.5-0.5B-Instruct. It implements the decoder, continuous batching, streaming, cancellation and a paged KV cache. The default PyTorch path matched Hugging Face Transformers token for token on [19 sequences of 64 steps](results/audit/free.json). An experimental CUDA kernel reads KV pages directly.
 
